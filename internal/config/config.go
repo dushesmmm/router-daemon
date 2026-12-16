@@ -55,14 +55,18 @@ type Config struct {
 	WinLuaDir    string `json:"win_lua_dir"`
 
 	// Подбор
-	TuneAt        string         `json:"tune_at"`        // "04:00" – ночной подбор (локальное время)
-	TuneBudget    Duration       `json:"tune_budget"`    // предел времени на ночь
-	Candidates    int            `json:"candidates"`     // новых кандидатов на категорию за ночь
-	Rounds        int            `json:"rounds"`         // прогонов на кандидата в первом туре
-	ConfirmRounds int            `json:"confirm_rounds"` // прогонов для подтверждения лучших
-	BoardSize     int            `json:"board_size"`     // сколько держать в рейтинге
-	Categories    []string       `json:"categories"`     // что подбирать: youtube, discord
-	Targets       []probe.Target `json:"targets"`
+	TuneAt        string   `json:"tune_at"`        // "04:00" – ночной подбор (локальное время)
+	TuneBudget    Duration `json:"tune_budget"`    // предел времени на ночь
+	Candidates    int      `json:"candidates"`     // новых кандидатов на категорию за ночь
+	Rounds        int      `json:"rounds"`         // прогонов на кандидата в первом туре
+	ConfirmRounds int      `json:"confirm_rounds"` // прогонов для подтверждения лучших
+	BoardSize     int      `json:"board_size"`     // сколько держать в рейтинге
+	Categories    []string `json:"categories"`
+	// NoTCPTimestamps – подбирать так, чтобы работало у клиентов без TCP timestamps (Windows):
+	// роутер выключает timestamps у своих соединений (пробы идут как от такого клиента),
+	// а tcp_ts перестаёт считаться обманкой. Только роутер.
+	NoTCPTimestamps bool           `json:"no_tcp_timestamps"` // что подбирать: youtube, discord
+	Targets         []probe.Target `json:"targets"`
 
 	// Сторож
 	WatchEvery    Duration `json:"watch_every"`
@@ -88,6 +92,12 @@ type Config struct {
 	NotifyToken string `json:"notify_token"`
 	NotifyChat  string `json:"notify_chat"`
 
+	// Сторож VPN-подсети (router/vpn.sh): проверка через локальный вход sing-box, который
+	// весь свой трафик отправляет в туннель. Работает, только если есть VPNEnv.
+	VPNEnv        string   `json:"vpn_env"`         // "/etc/ztune/vpn.env"
+	VPNCheckProxy string   `json:"vpn_check_proxy"` // "socks5://127.0.0.1:2081"
+	VPNCheckEvery Duration `json:"vpn_check_every"` // 5m
+
 	// Хуки на случай, когда ни одна стратегия не работает (например, пустить сервис через VPN)
 	FallbackOnHook  string `json:"fallback_on_hook"`
 	FallbackOffHook string `json:"fallback_off_hook"`
@@ -110,21 +120,26 @@ func Default() Config {
 		WinPortLo: 30100,
 		WinPortHi: 30999,
 
-		TuneAt:        "04:00",
-		TuneBudget:    Duration{75 * time.Minute},
-		Candidates:    36,
-		Rounds:        1,
-		ConfirmRounds: 3,
-		BoardSize:     30,
-		Categories:    []string{"youtube", "discord", "pinterest", "instagram", "whatsapp"},
-		Targets:       probe.DefaultTargets(),
+		TuneAt:          "04:00",
+		TuneBudget:      Duration{75 * time.Minute},
+		Candidates:      36,
+		NoTCPTimestamps: true,
+		Rounds:          1,
+		ConfirmRounds:   3,
+		BoardSize:       30,
+		Categories:      []string{"youtube", "discord", "pinterest", "instagram", "whatsapp"},
+		Targets:         probe.DefaultTargets(),
 
 		WatchEvery:    Duration{2 * time.Minute},
 		FailsToSwitch: 2,
 
-		UpdateEvery:  Duration{24 * time.Hour},
-		Zapret2Repo:  "bol-van/zapret2",
-		FlowsealRepo: "Flowseal/zapret-discord-youtube",
+		UpdateEvery: Duration{24 * time.Hour},
+
+		VPNEnv:        "/etc/ztune/vpn.env",
+		VPNCheckProxy: "socks5://127.0.0.1:2081",
+		VPNCheckEvery: Duration{5 * time.Minute},
+		Zapret2Repo:   "bol-van/zapret2",
+		FlowsealRepo:  "Flowseal/zapret-discord-youtube",
 
 		TGRelay:       true,
 		TGRelayListen: "0.0.0.0:18443",

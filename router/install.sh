@@ -44,6 +44,12 @@ grep -qx '/etc/ztune/' /etc/sysupgrade.conf 2>/dev/null || echo '/etc/ztune/' >>
 say "ztune init: списки, блобы, zapret2, стартовый боевой конфиг"
 /usr/bin/ztune init
 
+# VPN-подсеть уже включена: пересобрать конфиг sing-box под новый vpn.sh (вход для сторожа и т. п.)
+if [ -f /etc/ztune/vpn.env ] && [ "$(uci -q get sing-box.main.enabled)" = "1" ]; then
+	say "VPN-подсеть: обновляю конфиг sing-box"
+	sh /etc/ztune/vpn.sh lists || echo "!! vpn.sh lists с ошибкой, VPN-подсеть работает на старом конфиге"
+fi
+
 say "запуск"
 /etc/init.d/ztune-engine enable
 /etc/init.d/ztune enable

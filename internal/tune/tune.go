@@ -13,6 +13,7 @@ import (
 
 	"ztune/internal/config"
 	"ztune/internal/engine"
+	"ztune/internal/flowseal"
 	"ztune/internal/netx"
 	"ztune/internal/pins"
 	"ztune/internal/probe"
@@ -236,6 +237,17 @@ func (e *Env) generate(r *rand.Rand, cat string, n int) []candidate {
 		}
 		push(strategy.MustParse(sd.Line), "seed:"+sd.Source)
 	}
+	// стратегии из свежих батников Flowseal (обновляются раз в сутки), в случайном порядке
+	fs := flowseal.Load(e.Cfg.StateDir).Seeds[cat]
+	limit := len(out) + max(2, n/4)
+	for _, i := range r.Perm(len(fs)) {
+		if len(out) >= limit {
+			break
+		}
+		if s, err := strategy.Parse(fs[i].Line); err == nil {
+			push(s, fs[i].Source)
+		}
+	}
 	seeds := strategy.SeedStrategies()
 	parents := top
 	if len(parents) == 0 {
@@ -354,6 +366,10 @@ func (e *Env) TuneCategory(ctx context.Context, cat string, deadline time.Time, 
 	e.State.mu.Unlock()
 
 	rep := fmt.Sprintf("%s: без обхода %.2f, перепроверено %d, новых %d, хороших %d", cat, base, recheck, tested, good)
+	if base >= 0.9 {
+		// провайдер сейчас это не режет: высокие оценки ничего не говорят о стратегиях
+		rep += " (без обхода и так открывается, оценки сейчас ничего не доказывают)"
+	}
 	if best == nil {
 		return rep + ", лучшего не нашлось"
 	}

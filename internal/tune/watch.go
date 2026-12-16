@@ -40,7 +40,7 @@ func (e *Env) Watch(ctx context.Context) {
 	}
 	defer e.busy.Unlock()
 	e.learnVoice()
-	cats := append(append([]string{}, e.Cfg.Categories...), "discord-voice")
+	cats := append(append([]string{}, e.Cfg.Categories...), "discord-voice", "quic")
 	for _, cat := range cats {
 		score, res := e.CheckProd(ctx, cat)
 		allSkipped := true
@@ -69,6 +69,13 @@ func (e *Env) Watch(ctx context.Context) {
 			e.fallbackOff(cat)
 		}
 		if h.OK || h.FailsInRow < e.Cfg.FailsToSwitch {
+			continue
+		}
+		if cat == "quic" {
+			// QUIC не подбирается: браузеры при отказе сами уходят на TCP. Только запись в журнал.
+			if h.FailsInRow == e.Cfg.FailsToSwitch {
+				e.Log("info", "QUIC YouTube не отвечает (%s), браузеры работают по TCP", h.Detail)
+			}
 			continue
 		}
 		if cat == "discord-voice" {

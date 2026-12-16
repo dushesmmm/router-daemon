@@ -25,6 +25,9 @@ powershell -ExecutionPolicy Bypass -File windows\make-bat.ps1 -Flowseal "C:\zapr
 Для роутера нужен OpenWrt 24.10 или новее и хотя бы 128 МБ ОЗУ (256 МБ, если нужен VPN). Проверено на
 **Cudy WR3000S v1** (есть в DNS). Если твой роутер не подходит, агент так и скажет.
 
+У кого Keenetic, вам к товарищу: [xkeen-nfqws2-combine](https://github.com/zweetdreamz/xkeen-nfqws2-combine),
+тот же nfqws2, сделан под Keenetic.
+
 Роутер руками, если OpenWrt уже стоит и есть SSH под root (Windows, нужен Go):
 
 ```powershell
@@ -46,7 +49,10 @@ powershell -File router\deploy.ps1 -Router 192.168.1.1
   но настраивать прокси в клиентах не нужно. Звонки в Telegram так не работают.
 - По желанию можно сделать отдельный Wi-Fi, где заблокированное по IP (Spotify, ChatGPT и т. п.) идёт через
   твой VPN (VLESS + Reality), а остальное напрямую. VPN-сервер свой, в комплект не входит.
-- Админка в локальной сети: `http://<адрес роутера>:8099`.
+- Берёт в подбор стратегии из свежих батников Flowseal, но в бой они идут только после проверки.
+- Если включена VPN-подсеть, раз в 5 минут проверяет туннель и пишет в бота, если он лёг.
+- Админка в локальной сети: `http://<адрес роутера>:8099`. Там видно, что работает, загрузку
+  роутера, VPN и Telegram, рейтинг стратегий, журнал, и там же меняются настройки.
 
 ## Команды на роутере
 
@@ -56,7 +62,8 @@ ztune probe --prod            проверить всё через боевой 
 ztune tune youtube            подобрать сейчас
 ztune apply youtube "<стратегия>"
 ztune rollback discord
-ztune update                  обновить zapret2, блобы, списки
+ztune update                  обновить zapret2, блобы, списки, стратегии Flowseal
+ztune vpn                     проверить туннель VPN-подсети
 logread -e ztune              журнал
 sh /etc/ztune/vpn.sh status   VPN-подсеть, если включена
 ```
@@ -68,7 +75,7 @@ sh /etc/ztune/vpn.sh status   VPN-подсеть, если включена
 
 ## Настройки
 
-`/etc/ztune/config.json`, после правки `/etc/init.d/ztune restart`. Самое нужное:
+В админке, раздел «Настройки», или в `/etc/ztune/config.json`, после правки `/etc/init.d/ztune restart`. Самое нужное:
 
 | Ключ | По умолчанию | Что это |
 |---|---|---|
@@ -77,6 +84,7 @@ sh /etc/ztune/vpn.sh status   VPN-подсеть, если включена
 | `candidates` | `36` | новых стратегий за ночь на категорию |
 | `watch_every` | `2m` | как часто сторож проверяет |
 | `tg_relay` | `true` | Telegram через WebSocket |
+| `no_tcp_timestamps` | `true` | подбирать с расчётом на компьютеры с Windows (подробно в AGENTS.md) |
 | `admin_token` | пусто | пароль на админку |
 | `notify_token`, `notify_chat` | пусто | бот, который пишет о переключениях |
 | `fallback_on_hook` | пусто | скрипт запасного пути (например, пустить категорию через VPN) |

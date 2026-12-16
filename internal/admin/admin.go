@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"ztune/internal/config"
+	"ztune/internal/flowseal"
+	"ztune/internal/sysinfo"
 	"ztune/internal/tgrelay"
 	"ztune/internal/tune"
 )
@@ -31,6 +33,7 @@ type Actions struct {
 	Update   func()                        // обновления (в фоне)
 	Apply    func(ctx context.Context, cat, strat string) error
 	Rollback func(ctx context.Context, cat string) error
+	CheckVPN func(ctx context.Context) tune.VPNHealth
 }
 
 // Server – админка.
@@ -43,6 +46,10 @@ type Server struct {
 	Started  time.Time
 	Busy     *atomic.Bool // идёт фоновая операция
 	BusyWhat *atomic.Value
+	CfgPath  string // куда сохранять настройки из админки
+	Restart  func() // перезапуск демона после смены настроек (procd поднимет заново)
+
+	sys sysinfo.Sampler
 }
 
 // Handler – http.Handler со всеми маршрутами.
@@ -67,6 +74,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/update", s.bg("обновление", func() { s.Act.Update() }))
 	mux.HandleFunc("POST /api/apply", s.apply)
 	mux.HandleFunc("POST /api/rollback", s.rollback)
+	mux.HandleFunc("POST /api/vpn-check", s.vpnCheck)
+	mux.HandleFunc("GET /api/settings", s.getSettings)
+	mux.HandleFunc("PUT /api/settings", s.putSettings)
 	mux.HandleFunc("GET /api/list/{name}", s.getList)
 	mux.HandleFunc("PUT /api/list/{name}", s.putList)
 	return s.guard(mux)
@@ -164,7 +174,15 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"health": d.Health, "active": d.Active, "fallback": d.Fallback, "history": d.History,
 		"board": board, "events": ev, "last_tune": d.LastTune, "report": d.Report,
 		"voice": d.Voice, "versions": d.Versions, "tune_at": s.Cfg.TuneAt,
+		"vpn": d.VPN, "system": s.sys.Read(), "categories": s.Cfg.Categories,
+		"no_tcp_timestamps": s.Cfg.NoTCPTimestamps, "watch_every": s.Cfg.WatchEvery.String(),
 	}
+	fs := flowseal.Load(s.Cfg.StateDir)
+	n := 0
+	for _, ss := range fs.Seeds {
+		n += len(ss)
+	}
+	out["flowseal"] = map[string]any{"count": n, "updated": fs.Updated}
 	if s.Relay != nil {
 		out["telegram"] = s.Relay.Stats()
 	}
@@ -244,4 +262,101 @@ func (s *Server) putList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]string{"ok": "сохранено; применится после обновления списков"})
+}
+
+func (s *Server) vpnCheck(w http.ResponseWriter, r *http.Request) {
+	if s.Act.CheckVPN == nil {
+		http.Error(w, "нет", http.StatusNotImplemented)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	h := s.Act.CheckVPN(ctx)
+	_ = s.Env.State.Save()
+	writeJSON(w, h)
+}
+
+// settings – что можно менять из админки. Токены наружу не отдаются, только признак «задан».
+type settings struct {
+	TuneAt          string `json:"tune_at"`
+	TuneBudget      string `json:"tune_budget"`
+	Candidates      int    `json:"candidates"`
+	TGRelay         bool   `json:"tg_relay"`
+	NoTCPTimestamps bool   `json:"no_tcp_timestamps"`
+	NotifyChat      string `json:"notify_chat"`
+	NotifyToken     string `json:"notify_token,omitempty"` // при сохранении: "" – не менять, "-" – стереть
+	AdminToken      string `json:"admin_token,omitempty"`
+	HasNotifyToken  bool   `json:"has_notify_token"`
+	HasAdminToken   bool   `json:"has_admin_token"`
+}
+
+func (s *Server) loadCfg() (config.Config, error) {
+	if s.CfgPath == "" {
+		return s.Cfg, nil
+	}
+	return config.Load(s.CfgPath)
+}
+
+func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
+	c, err := s.loadCfg()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, settings{TuneAt: c.TuneAt, TuneBudget: c.TuneBudget.String(), Candidates: c.Candidates,
+		TGRelay: c.TGRelay, NoTCPTimestamps: c.NoTCPTimestamps, NotifyChat: c.NotifyChat,
+		HasNotifyToken: c.NotifyToken != "", HasAdminToken: c.AdminToken != ""})
+}
+
+func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
+	if s.CfgPath == "" || s.Restart == nil {
+		http.Error(w, "настройки из админки здесь не сохраняются", http.StatusNotImplemented)
+		return
+	}
+	var in settings
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	c, err := s.loadCfg()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if _, err := time.Parse("15:04", in.TuneAt); err != nil {
+		http.Error(w, "время подбора – ЧЧ:ММ, например 04:00", http.StatusBadRequest)
+		return
+	}
+	b, err := time.ParseDuration(in.TuneBudget)
+	if err != nil || b < 5*time.Minute || b > 6*time.Hour {
+		http.Error(w, "длительность подбора – от 5m до 6h, например 75m", http.StatusBadRequest)
+		return
+	}
+	if in.Candidates < 4 || in.Candidates > 200 {
+		http.Error(w, "кандидатов за ночь – от 4 до 200", http.StatusBadRequest)
+		return
+	}
+	c.TuneAt, c.TuneBudget, c.Candidates = in.TuneAt, config.Duration{Duration: b}, in.Candidates
+	c.TGRelay, c.NoTCPTimestamps, c.NotifyChat = in.TGRelay, in.NoTCPTimestamps, strings.TrimSpace(in.NotifyChat)
+	for _, f := range []struct {
+		in  string
+		dst *string
+	}{{in.NotifyToken, &c.NotifyToken}, {in.AdminToken, &c.AdminToken}} {
+		switch v := strings.TrimSpace(f.in); v {
+		case "":
+		case "-":
+			*f.dst = ""
+		default:
+			*f.dst = v
+		}
+	}
+	if err := config.Save(s.CfgPath, c); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]string{"ok": "сохранено, ztune перезапускается"})
+	go func() {
+		time.Sleep(time.Second)
+		s.Restart()
+	}()
 }

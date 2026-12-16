@@ -46,13 +46,23 @@ var (
 // foolingKeys – параметры-обманки, по одному из которых должно быть у фейков.
 var foolingKeys = []string{"tcp_ts", "tcp_md5", "badsum", "ip_ttl", "ip_autottl", "tcp_seq"}
 
+// NoTimestamps: подбираем для клиентов без TCP timestamps (Windows по умолчанию их не шлёт).
+// tcp_ts меняет timestamp, только если опция уже есть в пакете (manual zapret2), поэтому
+// у таких клиентов фейк с одной tcp_ts уходит без обманки и сервер принимает его как данные.
+// Тогда tcp_ts не считается обманкой и генератор её не выбирает.
+var NoTimestamps bool
+
 func pick[T any](r *rand.Rand, xs []T) T { return xs[r.Intn(len(xs))] }
 
 func randFooling(r *rand.Rand, a *Action) {
 	for _, k := range foolingKeys {
 		a.Del(k)
 	}
-	switch r.Intn(7) {
+	k := r.Intn(7)
+	if NoTimestamps && k <= 1 {
+		k = 2 + r.Intn(5)
+	}
+	switch k {
 	case 0, 1:
 		a.Set("tcp_ts", pick(r, []string{"-600000", "-1000", "-100000", "-1000000"}))
 	case 2:
@@ -74,6 +84,9 @@ func randFooling(r *rand.Rand, a *Action) {
 
 func hasFooling(a *Action) bool {
 	for _, k := range foolingKeys {
+		if k == "tcp_ts" && NoTimestamps {
+			continue
+		}
 		if a.Has(k) {
 			return true
 		}

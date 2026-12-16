@@ -59,6 +59,7 @@ type Data struct {
 	Events   []Event             `json:"events"`
 	Versions map[string]string   `json:"versions"` // zapret2, blobs, lists, ztune
 	Pins     map[string]string   `json:"pins"`     // домен → рабочий IP (свой адрес режется по IP)
+	VPN      VPNHealth           `json:"vpn"`      // сторож VPN-подсети
 }
 
 // Health – состояние категории по последней проверке.

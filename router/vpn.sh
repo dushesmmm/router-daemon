@@ -79,6 +79,8 @@ gen() {
   "inbounds": [{
     "type": "tun", "tag": "tun", "interface_name": "tun-vpn",
     "address": ["172.19.0.1/30"], "mtu": 1500, "auto_route": false, "stack": "system"
+  }, {
+    "type": "mixed", "tag": "check", "listen": "127.0.0.1", "listen_port": 2081
   }],
   "outbounds": [
     {"type": "vless", "tag": "vpn", "server": "$SERVER", "server_port": $PORT,
@@ -90,6 +92,7 @@ gen() {
   ],
   "route": {
     "rules": [
+      {"inbound": "check", "outbound": "vpn"},
       {"action": "sniff"},
       {"protocol": "dns", "action": "hijack-dns"},
       {"ip_is_private": true, "outbound": "direct"},

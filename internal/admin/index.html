@@ -3,140 +3,217 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ztune</title>
+<title>Router daemon</title>
+<meta name="claude:search" content="Локальная админка роутера с обходом блокировок. Показывает, работают ли YouTube, Discord, Instagram и другие сервисы, состояние VPN и Telegram, рейтинг стратегий nfqws2, журнал и настройки. Строгая газетная подача: крупный вывод сверху, ключевые цифры, разделы на линейках.">
+<link rel="icon" href="data:,">
 <style>
-  :root {
-    --bg: #0f1115; --panel: #171a21; --line: #262b36; --text: #e6e8ee; --muted: #8b93a7;
-    --ok: #3fb950; --bad: #f85149; --warn: #d29922; --accent: #5b8def;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { display: flex; align-items: center; gap: 16px; padding: 14px 20px;
-    border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
-  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
-  header .meta { color: var(--muted); font-size: 12px; }
-  header .spacer { flex: 1; }
-  main { max-width: 1200px; margin: 0 auto; padding: 18px 20px 60px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
-  .card h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
-  .big { font-size: 22px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); display: inline-block; }
-  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); } .dot.warn { background: var(--warn); }
-  .small { color: var(--muted); font-size: 12px; }
-  section { margin-top: 26px; }
-  section > h2 { font-size: 15px; margin: 0 0 10px; font-weight: 600; }
-  button { background: #222837; color: var(--text); border: 1px solid var(--line); border-radius: 7px;
-    padding: 7px 12px; font: inherit; cursor: pointer; }
-  button:hover { border-color: var(--accent); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button:disabled { opacity: .5; cursor: default; }
-  code, .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12px; }
-  .strategy { word-break: break-all; color: #c9d1e3; }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 500; font-size: 12px; }
-  tr.active td { background: rgba(91,141,239,.08); }
-  .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
-  .tabs button.on { border-color: var(--accent); color: #fff; }
-  .events { max-height: 340px; overflow: auto; font-size: 12px; }
-  .events div { padding: 3px 0; border-bottom: 1px dashed #1f2430; white-space: pre-wrap; }
-  .lv-warn { color: var(--warn); } .lv-error { color: var(--bad); }
-  textarea { width: 100%; min-height: 160px; background: #0b0d11; color: var(--text); border: 1px solid var(--line);
-    border-radius: 8px; padding: 10px; font: 12px ui-monospace, Consolas, monospace; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  #toast { position: fixed; bottom: 18px; right: 18px; background: #222837; border: 1px solid var(--line);
-    padding: 10px 14px; border-radius: 8px; display: none; max-width: 420px; }
-  .pill { display: inline-block; padding: 1px 7px; border-radius: 10px; background: #222837; font-size: 11px; color: var(--muted); }
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e9eef1);--mute:light-dark(#5d6670,#93a3ad);
+  --rule:light-dark(#d7dde2,#263540);--panel:light-dark(#e3ecf0,#172630);
+  --red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d3);--amber:light-dark(#a86a00,#e0a84a);
+  --serif:"Source Serif 4","Source Serif Pro",Georgia,"Times New Roman",serif;
+  --sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,"Cascadia Code",Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{border-bottom:1px solid var(--rule);padding-block:0}
+.top .wrap{display:flex;align-items:center;gap:16px;flex-wrap:wrap;min-height:56px}
+.tab{background:var(--red);color:#fff;font-weight:700;padding:6px 12px;font-size:15px}
+.nav{display:flex;gap:4px;overflow-x:auto;flex:1}
+.nav a{flex:none;color:var(--ink);text-decoration:none;padding:12px 10px;border-bottom:3px solid transparent;font-size:15px}
+.nav a.on{border-color:var(--red);font-weight:600}
+.sys{font-size:13px;color:var(--mute);display:flex;gap:12px;flex-wrap:wrap}
+.sys b{color:var(--ink);font-weight:600}
+h1{font:500 clamp(32px,5vw,52px)/1.05 var(--serif);margin:0 0 10px}
+h2{font:500 26px/1.15 var(--serif);margin:0 0 6px}
+h3{font-size:17px;margin:0;font-weight:600}
+.lead{color:var(--mute);max-width:70ch;margin:0}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;margin-top:24px;border-top:2px solid var(--ink)}
+.fig{padding:14px 16px 4px 0;border-right:1px solid var(--rule);margin-right:16px}
+.fig:last-child{border-right:0}
+.fig .n{font:500 34px/1.1 var(--serif)}
+.fig .l{font-size:13px;color:var(--mute)}
+.bad{color:var(--red)}.ok{color:var(--slate)}.warn{color:var(--amber)}
+.page{display:none}.page.on{display:block}
+.svc{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,2fr) 200px;gap:16px;align-items:start;
+  padding:16px 0;border-top:1px solid var(--rule)}
+.svc:first-child{border-top:2px solid var(--ink)}
+.state{font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px}
+.state::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
+.meter{height:8px;background:var(--panel);margin:6px 0 4px}
+.meter i{display:block;height:100%;background:var(--slate)}
+.meter i.bad{background:var(--red)}.meter i.warn{background:var(--amber)}
+.small{font-size:13px;color:var(--mute)}
+.code{font:13px/1.5 var(--mono);background:var(--panel);padding:6px 8px;overflow-wrap:anywhere}
+.btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+button{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{background:var(--panel)}
+button.go{background:var(--ink);color:var(--bg)}
+button.go:hover{opacity:.85}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--slate);outline-offset:2px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0 32px}
+.panel{border-top:2px solid var(--ink);padding-top:14px;margin-top:28px}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;font-size:15px;margin-top:10px}
+.kv span:nth-child(odd){color:var(--mute)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 12px}
+.tabs button.on{background:var(--ink);color:var(--bg)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;color:var(--mute);border-bottom:2px solid var(--ink)}
+tr.act td{background:var(--panel)}
+.tag{font-size:12px;color:var(--mute);border:1px solid var(--rule);padding:1px 6px;white-space:nowrap}
+.tag.ok{color:var(--slate);border-color:var(--slate)}
+label{display:block;font-size:14px;color:var(--mute);margin:14px 0 4px}
+input,textarea{width:100%;font:16px var(--sans);color:var(--ink);background:var(--bg);border:1px solid var(--rule);padding:9px 10px;min-height:44px}
+textarea{min-height:200px;font:14px/1.5 var(--mono)}
+.check{display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:15px}
+.check input{width:20px;min-height:20px;margin-top:3px;flex:none}
+.log div{padding:6px 0;border-bottom:1px solid var(--rule);font-size:14px;white-space:pre-wrap}
+.log .warn{color:var(--amber)}.log .error{color:var(--red)}
+#toast{position:fixed;bottom:16px;right:16px;left:16px;margin-left:auto;max-width:440px;background:var(--ink);color:var(--bg);padding:12px 16px;display:none;z-index:5}
+@media(max-width:760px){.svc{grid-template-columns:minmax(0,1fr)}.btns{justify-content:flex-start}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
 </style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
-<header>
-  <h1>ztune</h1>
-  <span class="meta" id="meta">…</span>
-  <span class="spacer"></span>
-  <button onclick="act('check')">Проверить сейчас</button>
-  <button class="primary" onclick="act('tune')">Подобрать сейчас</button>
-  <button onclick="act('update')">Обновить</button>
-</header>
-<main>
-  <div class="grid" id="health"></div>
+<div class="band top"><div class="wrap">
+  <span class="tab">router-daemon</span>
+  <nav class="nav" id="nav">
+    <a href="#overview" data-p="overview">Обзор</a>
+    <a href="#rating" data-p="rating">Стратегии</a>
+    <a href="#vpn" data-p="vpn">VPN</a>
+    <a href="#telegram" data-p="telegram">Telegram</a>
+    <a href="#lists" data-p="lists">Свои домены</a>
+    <a href="#settings" data-p="settings">Настройки</a>
+    <a href="#log" data-p="log">Журнал</a>
+  </nav>
+  <span class="sys" id="sys"></span>
+</div></div>
 
-  <section>
-    <h2>Активные стратегии</h2>
-    <div class="grid" id="active"></div>
-  </section>
+<main class="band"><div class="wrap">
 
-  <section>
-    <h2>Рейтинг</h2>
-    <div class="tabs" id="tabs"></div>
-    <div class="card" style="padding:0">
-      <table>
-        <thead><tr><th style="width:70px">Оценка</th><th style="width:70px">Прогонов</th><th>Стратегия</th><th style="width:150px">Откуда</th><th style="width:110px"></th></tr></thead>
-        <tbody id="board"></tbody>
-      </table>
+<section class="page" id="p-overview">
+  <h1 id="verdict">Загружаю…</h1>
+  <p class="lead" id="lead"></p>
+  <div class="figs" id="figs"></div>
+  <div class="btns" style="justify-content:flex-start;margin:24px 0 8px">
+    <button class="go" onclick="act('check')">Проверить сейчас</button>
+    <button onclick="act('tune')">Подобрать всё</button>
+    <button onclick="act('update')">Обновить списки</button>
+    <span class="small" id="busy" style="align-self:center"></span>
+  </div>
+  <div style="margin-top:20px" id="svcs"></div>
+</section>
+
+<section class="page" id="p-rating">
+  <h2>Стратегии</h2>
+  <p class="lead" id="ratingLead"></p>
+  <div class="tabs" id="tabs"></div>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Оценка</th><th>Прогонов</th><th>Стратегия</th><th>Откуда</th><th></th></tr></thead>
+    <tbody id="board"></tbody>
+  </table></div>
+  <div class="panel"><h3>Последний подбор</h3><div id="report" class="small" style="white-space:pre-wrap;margin-top:6px"></div></div>
+</section>
+
+<section class="page" id="p-vpn">
+  <h2>VPN-подсеть</h2>
+  <p class="lead">Отдельный Wi-Fi, где заблокированное по IP идёт через твой VPN. Роутер раз в 5 минут проверяет туннель
+    и пишет в бота, если он лёг или сменился выходной IP.</p>
+  <div class="panel" id="vpnBox"></div>
+</section>
+
+<section class="page" id="p-telegram">
+  <h2>Telegram</h2>
+  <p class="lead">Роутер сам заворачивает Telegram в WebSocket, прокси в приложениях не нужен. Звонки так не работают.</p>
+  <div class="cols">
+    <div class="panel" id="tgBox"></div>
+    <div class="panel"><h3>Голосовые серверы Discord</h3><div id="voice" class="small" style="margin-top:8px;font-family:var(--mono)"></div></div>
+  </div>
+</section>
+
+<section class="page" id="p-lists">
+  <h2>Свои домены</h2>
+  <p class="lead">По одному на строку, поддомены захватываются сами. Применится при следующем обновлении списков.</p>
+  <div class="tabs" id="ltabs"></div>
+  <textarea id="listText" spellcheck="false"></textarea>
+  <div class="btns" style="justify-content:flex-start;margin-top:10px"><button class="go" onclick="saveList()">Сохранить</button></div>
+</section>
+
+<section class="page" id="p-settings">
+  <h2>Настройки</h2>
+  <p class="lead">После сохранения ztune перезапустится, это секунд 5. Соединения Telegram переподключатся.</p>
+  <div class="cols">
+    <div class="panel">
+      <h3>Ночной подбор</h3>
+      <label for="s_tune_at">Время, ЧЧ:ММ</label><input id="s_tune_at" placeholder="04:00">
+      <label for="s_tune_budget">Сколько может длиться</label><input id="s_tune_budget" placeholder="75m">
+      <label for="s_candidates">Новых стратегий за ночь на сервис</label><input id="s_candidates" type="number" min="4" max="200">
+      <label class="check"><input type="checkbox" id="s_no_ts"><span>Подбирать и для компьютеров с Windows (без TCP timestamps).
+        Выключать, только если дома нет Windows.</span></label>
+      <label class="check"><input type="checkbox" id="s_tg"><span>Telegram через WebSocket</span></label>
     </div>
-  </section>
-
-  <section class="grid">
-    <div class="card">
-      <h3>Последний подбор</h3>
-      <div id="report" class="mono" style="white-space:pre-wrap"></div>
+    <div class="panel">
+      <h3>Уведомления в Telegram</h3>
+      <p class="small">Бот пишет, когда обход переключился, упал голос Discord или лёг VPN. Токен даёт @BotFather, chat id подскажет @userinfobot.</p>
+      <label for="s_notify_token">Токен бота</label><input id="s_notify_token" autocomplete="off">
+      <label for="s_notify_chat">Chat id</label><input id="s_notify_chat">
+      <label for="s_admin_token">Новый пароль админки</label><input id="s_admin_token" type="password" autocomplete="new-password">
+      <p class="small">Пустое поле - не менять, «-» - убрать.</p>
     </div>
-    <div class="card">
-      <h3>Telegram через WebSocket</h3>
-      <div id="tg"></div>
-      <h3 style="margin-top:12px">Голосовые серверы Discord</h3>
-      <div id="voice" class="mono small"></div>
-    </div>
-  </section>
+  </div>
+  <div class="btns" style="justify-content:flex-start;margin-top:20px"><button class="go" onclick="saveSettings()">Сохранить и перезапустить</button></div>
+</section>
 
-  <section>
-    <h2>Свои домены</h2>
-    <div class="card">
-      <div class="tabs" id="ltabs"></div>
-      <textarea id="listText" spellcheck="false"></textarea>
-      <div class="row" style="margin-top:8px">
-        <button onclick="saveList()">Сохранить</button>
-        <span class="small">Домены по одному на строку, поддомены захватываются сами. Применится при обновлении списков.</span>
-      </div>
-    </div>
-  </section>
+<section class="page" id="p-log">
+  <h2>Журнал</h2>
+  <div class="log panel" id="events"></div>
+</section>
 
-  <section>
-    <h2>Журнал</h2>
-    <div class="card events" id="events"></div>
-  </section>
-</main>
-<div id="toast"></div>
+</div></main>
+<div id="toast" role="status"></div>
 <script>
-const NAMES = { youtube: "YouTube", discord: "Discord", pinterest: "Pinterest", instagram: "Instagram", whatsapp: "WhatsApp", "discord-voice": "Голос Discord" };
-const TUNED = ["youtube", "discord", "pinterest", "instagram", "whatsapp"];
-let state = null, cat = "youtube", list = "general-user.txt";
+{
+const NAMES = { youtube: "YouTube", discord: "Discord", pinterest: "Pinterest", instagram: "Instagram", whatsapp: "WhatsApp", "discord-voice": "Голос Discord", quic: "QUIC YouTube" };
+const DESC = { youtube: "сайт, плеер, превью, видео с кэша провайдера", discord: "сайт, API, gateway, CDN",
+  pinterest: "сайт и картинки", instagram: "сайт и CDN", whatsapp: "сайт и web-версия",
+  "discord-voice": "голосовой сервер по UDP", quic: "HTTP/3; при отказе браузеры сами уходят на TCP" };
+const PAGES = ["overview", "rating", "vpn", "telegram", "lists", "settings", "log"];
+const LISTS = ["general-user.txt", "youtube-user.txt", "discord-user.txt", "pinterest-user.txt", "instagram-user.txt", "whatsapp-user.txt"];
+let state = null, cat = "youtube", list = LISTS[0], settingsLoaded = false;
+const $ = id => document.getElementById(id);
 
-function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const never = t => !t || t.startsWith("0001");
 function ago(t) {
-  if (!t || t.startsWith("0001")) return "никогда";
+  if (never(t)) return "никогда";
   const s = (Date.now() - new Date(t)) / 1000;
   if (s < 90) return Math.round(s) + " с назад";
   if (s < 5400) return Math.round(s / 60) + " мин назад";
   if (s < 172800) return Math.round(s / 3600) + " ч назад";
   return Math.round(s / 86400) + " дн назад";
 }
+function dur(d) {
+  const h = +(String(d).match(/(\d+)h/) || [0, 0])[1], m = +(String(d).match(/(\d+)m(?!s)/) || [0, 0])[1];
+  return [h ? h + " ч" : "", m ? m + " мин" : ""].filter(Boolean).join(" ") || "меньше минуты";
+}
+const mb = b => Math.round(b / 1048576);
 function toast(msg) {
-  const t = document.getElementById("toast");
-  t.textContent = msg; t.style.display = "block";
-  clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 5000);
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 6000);
 }
 async function api(method, path, body) {
   const opt = { method, headers: { "X-Ztune": "1" } };
-  if (body !== undefined) {
-    opt.body = typeof body === "string" ? body : JSON.stringify(body);
-  }
+  if (body !== undefined) opt.body = typeof body === "string" ? body : JSON.stringify(body);
   let r = await fetch(path, opt);
   if (r.status === 401) {
-    const tok = window.prompt("Токен админки (admin_token из конфига)");
+    const tok = window.prompt("Пароль админки");
     if (tok) {
       document.cookie = "ztune_token=" + encodeURIComponent(tok) + "; path=/; max-age=31536000; samesite=strict";
       r = await fetch(path, opt);
@@ -146,86 +223,170 @@ async function api(method, path, body) {
   if (!r.ok) throw new Error(text.trim() || r.statusText);
   try { return JSON.parse(text); } catch { return text; }
 }
-async function act(what) {
-  try { await api("POST", "/api/" + what); toast("Запущено"); load(); } catch (e) { toast(e.message); }
-}
-async function applyStrategy(c, s) {
+window.act = async (what, q) => {
+  try { await api("POST", "/api/" + what + (q || "")); toast("Запущено, ход видно в журнале"); load(); } catch (e) { toast(e.message); }
+};
+window.applyStrategy = async i => {
   toast("Применяю, проверка займёт до минуты…");
-  try { await api("POST", "/api/apply", { category: c, strategy: s }); toast("Применено"); } catch (e) { toast(e.message); }
+  try { await api("POST", "/api/apply", { category: cat, strategy: window._rows[i].strategy }); toast("Применено"); } catch (e) { toast(e.message); }
   load();
-}
-async function rollback(c) {
+};
+window.rollback = async c => {
   try { await api("POST", "/api/rollback?category=" + encodeURIComponent(c)); toast("Откатил"); } catch (e) { toast(e.message); }
   load();
+};
+window.vpnCheck = async () => {
+  toast("Проверяю туннель…");
+  try { const h = await api("POST", "/api/vpn-check"); toast(h.ok ? "VPN работает, выход " + h.ip : "VPN не отвечает: " + (h.detail || "")); } catch (e) { toast(e.message); }
+  load();
+};
+window.pickCat = c => { cat = c; render(); };
+window.pickList = n => { list = n; loadList(); };
+
+function page() {
+  const p = (location.hash || "#overview").slice(1);
+  const id = PAGES.includes(p) ? p : "overview";
+  document.querySelectorAll(".page").forEach(x => x.classList.toggle("on", x.id === "p-" + id));
+  document.querySelectorAll(".nav a").forEach(a => a.classList.toggle("on", a.dataset.p === id));
+  if (id === "settings" && !settingsLoaded) loadSettings();
 }
+addEventListener("hashchange", page);
+
+// state: ok | bad | warn | none
+function st(h, fb) {
+  if (fb) return ["warn", "запасной путь"];
+  if (!h) return ["", "нет данных"];
+  return h.ok ? ["ok", "работает"] : ["bad", "не проходит"];
+}
+const meter = sc => `<div class="meter"><i class="${sc >= 0.9 ? "" : sc >= 0.6 ? "warn" : "bad"}" style="width:${Math.round(sc * 100)}%"></i></div>`;
 
 function render() {
-  const s = state;
-  document.getElementById("meta").textContent =
-    `версия ${s.version} · работает ${s.uptime} · подбор в ${s.tune_at}` + (s.busy ? ` · сейчас: ${s.busy_what}` : "");
-  // здоровье
-  const cats = [...TUNED, "discord-voice"];
-  document.getElementById("health").innerHTML = cats.map(c => {
-    const h = (s.health || {})[c];
-    const fb = (s.fallback || {})[c];
-    let cls = "", txt = "нет данных";
-    if (h) { cls = h.ok ? "ok" : "bad"; txt = h.ok ? "работает" : "не проходит"; }
-    if (fb) { cls = "warn"; txt = "запасной путь"; }
-    return `<div class="card"><h3>${NAMES[c]}</h3>
-      <div class="big"><span class="dot ${cls}"></span>${txt}</div>
-      <div class="small">${h ? `оценка ${h.score.toFixed(2)} · ${ago(h.checked)}` : ""}</div>
-      <div class="small mono">${esc(h?.detail || "")}</div></div>`;
-  }).join("");
-  // активные
-  document.getElementById("active").innerHTML = TUNED.map(c => {
+  const s = state, health = s.health || {}, cats = s.categories || [];
+  const sy = s.system || {};
+  $("sys").innerHTML = sy.mem_total
+    ? `<span>CPU <b>${Math.round(sy.cpu)}%</b></span><span>ОЗУ <b>${mb(sy.mem_used)}</b> из ${mb(sy.mem_total)} МБ</span>`
+      + Object.entries(sy.procs || {}).map(([n, up]) => `<span class="${up ? "ok" : "bad"}">${esc(n)} ${up ? "работает" : "не запущен"}</span>`).join("")
+    : `<span>ztune ${esc(s.version)}</span>`;
+  $("busy").textContent = s.busy ? "Сейчас идёт: " + s.busy_what : "";
+
+  // главный вывод
+  const known = cats.filter(c => health[c]);
+  const broken = known.filter(c => !health[c].ok).map(c => NAMES[c] || c);
+  const v = s.vpn || {};
+  if (v.enabled && !v.ok) broken.push("VPN");
+  $("verdict").textContent = !known.length ? "Ждём первую проверку"
+    : broken.length ? broken.join(", ") + (broken.length > 1 ? " не проходят" : " не проходит") : "Всё работает";
+  $("verdict").className = !known.length ? "" : broken.length ? "bad" : "";
+  $("lead").textContent = `Сторож проверяет каждые ${dur(s.watch_every)}. Ночной подбор в ${s.tune_at}, последний ${never(s.last_tune) ? "ещё не был" : ago(s.last_tune)}. ztune ${s.version}, работает ${dur(s.uptime)}.`;
+
+  const okN = known.filter(c => health[c].ok).length;
+  const tg = s.telegram;
+  const figs = [
+    { n: known.length ? `${okN} из ${cats.length}` : "нет", l: "сервисов проходят", c: known.length && okN < known.length ? "bad" : "" },
+    { n: v.enabled ? (v.ok ? "работает" : "лёг") : "нет", l: v.enabled ? `VPN, выход ${v.ip || "?"}` : "VPN-подсеть не настроена", c: v.enabled && !v.ok ? "bad" : "" },
+    { n: tg ? tg.Active : "выкл", l: "соединений Telegram", c: "" },
+    { n: health["discord-voice"] ? (health["discord-voice"].ok ? "есть" : "нет") : "нет данных", l: "голос Discord", c: health["discord-voice"] && !health["discord-voice"].ok ? "bad" : "" },
+  ];
+  $("figs").innerHTML = figs.map(f => `<div class="fig"><div class="n ${f.c}">${esc(f.n)}</div><div class="l">${esc(f.l)}</div></div>`).join("");
+
+  // сервисы на линейках
+  const rows = [...cats, "discord-voice", "quic"].map(c => {
+    const h = health[c], [cls, txt] = st(h, (s.fallback || {})[c]);
+    const tuned = cats.includes(c);
     const a = (s.active || {})[c];
-    const hasHist = ((s.history || {})[c] || []).length > 0;
-    return `<div class="card"><h3>${NAMES[c]}</h3>
-      <div class="strategy mono">${a ? esc(a) : "<span class=small>ещё не выбрана, стоит стартовая</span>"}</div>
-      <div class="row" style="margin-top:8px">${hasHist ? `<button onclick="rollback('${c}')">Откатить на прошлую</button>` : ""}</div></div>`;
-  }).join("");
+    const hist = ((s.history || {})[c] || []).length > 0;
+    return `<div class="svc">
+      <div><h3>${NAMES[c] || esc(c)}</h3><div class="small">${DESC[c] || ""}</div></div>
+      <div><div class="state ${cls}">${txt}</div>${h ? meter(h.score) + `<div class="small">${h.score.toFixed(2)} · ${ago(h.checked)}</div>` : ""}</div>
+      <div>${tuned ? (a ? `<div class="code">${esc(a)}</div>` : `<div class="small">стоит стартовая стратегия, подбор её ещё не менял</div>`) : ""}
+        ${h && !h.ok && h.detail ? `<div class="small bad" style="margin-top:4px">${esc(h.detail)}</div>` : ""}</div>
+      <div class="btns">${tuned ? `<button onclick="act('tune','?category=${c}&minutes=20')">Подобрать</button><button onclick="pickCat('${c}');location.hash='#rating'">Рейтинг</button>` : ""}
+        ${hist ? `<button onclick="rollback('${c}')">Откатить</button>` : ""}</div>
+    </div>`;
+  });
+  $("svcs").innerHTML = rows.join("");
+
+  // VPN
+  $("vpnBox").innerHTML = !v.enabled
+    ? `<p>VPN-подсеть не настроена. Включается на роутере: <span class="code">sh /etc/ztune/vpn.sh import</span>, потом <span class="code">sh /etc/ztune/vpn.sh up</span>.</p>`
+    : `<div class="state ${v.ok ? "ok" : "bad"}" style="font-size:20px">${v.ok ? "Туннель работает" : "Туннель не отвечает"}</div>
+       <div class="kv">
+         <span>Выходной IP</span><span>${esc(v.ip || "нет")}</span>
+         <span>Площадка Cloudflare</span><span>${esc(v.colo || "нет")}</span>
+         <span>Ответ за</span><span>${esc(v.rtt || "нет")}</span>
+         <span>Проверено</span><span>${ago(v.checked)}</span>
+         <span>Так с</span><span>${never(v.since) ? "нет" : new Date(v.since).toLocaleString("ru-RU")}</span>
+         ${v.detail ? `<span>Подробно</span><span>${esc(v.detail)}</span>` : ""}
+       </div>
+       <div class="btns" style="justify-content:flex-start;margin-top:16px"><button class="go" onclick="vpnCheck()">Проверить сейчас</button></div>`;
+
+  // Telegram
+  $("tgBox").innerHTML = tg
+    ? `<h3>WebSocket-релей включён</h3><div class="kv">
+        <span>Соединений сейчас</span><span>${tg.Active}</span><span>Через Cloudflare</span><span>${tg.CF}, из них из пула ${tg.Pooled}</span>
+        <span>Через прямой WS</span><span>${tg.WS}</span><span>Напрямую TCP</span><span>${tg.Direct}</span>
+        <span>Не MTProto</span><span>${tg.Passthrough}</span><span>Неудачных</span><span>${tg.Failed}</span></div>`
+    : `<h3>Релей выключен</h3><p class="small">Включается в настройках.</p>`;
+  $("voice").innerHTML = (s.voice || []).length ? s.voice.map(x => `${esc(x.addr)} · ${ago(x.seen)}`).join("<br>")
+    : "Пока не видел. Зайди в голосовой канал, роутер запомнит сервер и начнёт проверять голос.";
+
   // рейтинг
-  document.getElementById("tabs").innerHTML = TUNED.map(c =>
-    `<button class="${c === cat ? "on" : ""}" onclick="cat='${c}';render()">${NAMES[c]} (${((s.board || {})[c] || []).length})</button>`).join("");
-  const rows = (s.board || {})[cat] || [];
-  window._rows = rows;
-  document.getElementById("board").innerHTML = rows.length ? rows.map((r, i) => `
-    <tr class="${r.active ? "active" : ""}">
-      <td>${r.invalid ? "—" : r.score.toFixed(2)}<div class="small">${r.invalid ? "" : "посл. " + r.last.toFixed(2)}</div></td>
+  const fsl = s.flowseal || {};
+  $("ratingLead").textContent = "Каждую ночь сюда добавляются новые стратегии: мутации лучших, скрещивание, случайные и "
+    + (fsl.count ? `${fsl.count} из батников Flowseal (обновлены ${ago(fsl.updated)}).` : "из батников Flowseal (скачаются при обновлении).")
+    + (s.no_tcp_timestamps ? " Подбор рассчитан и на компьютеры с Windows." : "");
+  $("tabs").innerHTML = cats.map(c => `<button class="${c === cat ? "on" : ""}" onclick="pickCat('${c}')">${NAMES[c] || esc(c)} ${((s.board || {})[c] || []).length}</button>`).join("");
+  const b = (s.board || {})[cat] || [];
+  window._rows = b;
+  $("board").innerHTML = b.length ? b.map((r, i) => `<tr class="${r.active ? "act" : ""}">
+      <td><b>${r.invalid ? "нет" : r.score.toFixed(2)}</b><div class="small">${r.invalid ? "" : "последняя " + r.last.toFixed(2)}</div></td>
       <td>${r.runs}<div class="small">${ago(r.last_run)}</div></td>
-      <td><div class="strategy mono">${esc(r.strategy)}</div>${r.invalid ? `<div class="small lv-error">${esc(r.invalid)}</div>` : ""}</td>
-      <td><span class="pill">${esc(r.source)}</span>${r.fails ? `<div class="small lv-warn">падала в бою: ${r.fails}</div>` : ""}</td>
-      <td>${r.active ? '<span class="pill">активна</span>' : (r.invalid ? "" : `<button onclick="applyStrategy('${cat}', window._rows[${i}].strategy)">Применить</button>`)}</td>
-    </tr>`).join("") : `<tr><td colspan="5" class="small">Пусто. Нажми «Подобрать сейчас» или подожди ночи.</td></tr>`;
-  // отчёт
-  document.getElementById("report").textContent = (s.last_tune && !s.last_tune.startsWith("0001"))
-    ? `${ago(s.last_tune)}\n${s.report || ""}` : "Ещё не было";
-  // телеграм
-  const t = s.telegram;
-  document.getElementById("tg").innerHTML = t
-    ? `<div class="small">сейчас соединений: ${t.Active}</div>
-       <div class="small">через WS: ${t.WS} · через Cloudflare: ${t.CF} · напрямую: ${t.Direct} · не MTProto: ${t.Passthrough} · неудачных: ${t.Failed}</div>`
-    : `<div class="small">выключен</div>`;
-  document.getElementById("voice").innerHTML = (s.voice || []).length
-    ? s.voice.map(v => `${esc(v.addr)} · ${ago(v.seen)}`).join("<br>")
-    : "пока не видел. Зайди в голосовой канал – роутер запомнит сервер и начнёт проверять голос.";
-  // журнал
-  document.getElementById("events").innerHTML = (s.events || []).slice().reverse().map(e =>
-    `<div class="lv-${e.level}"><span class="small">${new Date(e.time).toLocaleString("ru-RU")}</span> ${esc(e.msg)}</div>`).join("");
+      <td><div class="code">${esc(r.strategy)}</div>${r.invalid ? `<div class="small bad">${esc(r.invalid)}</div>` : ""}</td>
+      <td><span class="tag">${esc(r.source)}</span>${r.fails ? `<div class="small warn">падала в бою: ${r.fails}</div>` : ""}</td>
+      <td>${r.active ? '<span class="tag ok">активна</span>' : (r.invalid ? "" : `<button onclick="applyStrategy(${i})">Применить</button>`)}</td>
+    </tr>`).join("") : `<tr><td colspan="5" class="small">Пусто. Нажми «Подобрать» или подожди ночи.</td></tr>`;
+  $("report").textContent = never(s.last_tune) ? "Ещё не было" : `${ago(s.last_tune)}\n${s.report || ""}`;
+
+  $("events").innerHTML = (s.events || []).slice().reverse().map(e =>
+    `<div class="${esc(e.level)}"><span class="small">${new Date(e.time).toLocaleString("ru-RU")}</span> ${esc(e.msg)}</div>`).join("") || `<div class="small">Пусто</div>`;
 }
 
 async function load() {
-  try { state = await api("GET", "/api/status"); render(); } catch (e) { document.getElementById("meta").textContent = "нет связи: " + e.message; }
+  try { state = await api("GET", "/api/status"); render(); }
+  catch (e) { $("verdict").textContent = "Нет связи с роутером"; $("lead").textContent = e.message; }
 }
 async function loadList() {
-  document.getElementById("ltabs").innerHTML = ["general-user.txt", "youtube-user.txt", "discord-user.txt", "pinterest-user.txt", "instagram-user.txt", "whatsapp-user.txt"].map(n =>
-    `<button class="${n === list ? "on" : ""}" onclick="list='${n}';loadList()">${n}</button>`).join("");
-  try { document.getElementById("listText").value = await api("GET", "/api/list/" + list); } catch (e) { toast(e.message); }
+  $("ltabs").innerHTML = LISTS.map(n => `<button class="${n === list ? "on" : ""}" onclick="pickList('${n}')">${n.replace("-user.txt", "")}</button>`).join("");
+  try { $("listText").value = await api("GET", "/api/list/" + list); } catch (e) { toast(e.message); }
 }
-async function saveList() {
-  try { const r = await api("PUT", "/api/list/" + list, document.getElementById("listText").value); toast(r.ok); } catch (e) { toast(e.message); }
+window.saveList = async () => {
+  try { const r = await api("PUT", "/api/list/" + list, $("listText").value); toast(r.ok); } catch (e) { toast(e.message); }
+};
+async function loadSettings() {
+  try {
+    const x = await api("GET", "/api/settings");
+    $("s_tune_at").value = x.tune_at; $("s_tune_budget").value = x.tune_budget; $("s_candidates").value = x.candidates;
+    $("s_no_ts").checked = x.no_tcp_timestamps; $("s_tg").checked = x.tg_relay; $("s_notify_chat").value = x.notify_chat || "";
+    $("s_notify_token").placeholder = x.has_notify_token ? "задан, пусто - не менять" : "не задан";
+    $("s_admin_token").placeholder = x.has_admin_token ? "задан" : "не задан";
+    settingsLoaded = true;
+  } catch (e) { toast(e.message); }
 }
-load(); loadList(); setInterval(load, 5000);
+window.saveSettings = async () => {
+  const body = { tune_at: $("s_tune_at").value.trim(), tune_budget: $("s_tune_budget").value.trim(), candidates: +$("s_candidates").value,
+    no_tcp_timestamps: $("s_no_ts").checked, tg_relay: $("s_tg").checked, notify_chat: $("s_notify_chat").value,
+    notify_token: $("s_notify_token").value, admin_token: $("s_admin_token").value };
+  try {
+    const r = await api("PUT", "/api/settings", body);
+    toast(r.ok);
+    $("s_notify_token").value = ""; $("s_admin_token").value = "";
+    if (body.admin_token && body.admin_token !== "-") document.cookie = "ztune_token=" + encodeURIComponent(body.admin_token) + "; path=/; max-age=31536000; samesite=strict";
+    settingsLoaded = false;
+    setTimeout(() => { load(); loadSettings(); }, 6000);
+  } catch (e) { toast(e.message); }
+};
+page(); load(); loadList(); setInterval(load, 5000);
+}
 </script>
 </body>
 </html>

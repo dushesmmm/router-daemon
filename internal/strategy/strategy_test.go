@@ -87,3 +87,27 @@ func TestBlobs(t *testing.T) {
 		t.Fatalf("blobs=%s", got)
 	}
 }
+
+func TestNoTimestamps(t *testing.T) {
+	ts := MustParse("--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_ts=-1000")
+	both := MustParse("--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_ts=-1000:tcp_md5")
+	if Validate(ts) != nil {
+		t.Fatal("с timestamps fake:tcp_ts допустим")
+	}
+	NoTimestamps = true
+	defer func() { NoTimestamps = false }()
+	if Validate(ts) == nil {
+		t.Fatal("без timestamps fake с одной tcp_ts должен отбиваться")
+	}
+	if err := Validate(both); err != nil {
+		t.Fatalf("tcp_ts вместе с tcp_md5 годится: %v", err)
+	}
+	r := rand.New(rand.NewSource(1))
+	for i := 0; i < 2000; i++ {
+		a := Action{Func: "fake"}
+		randFooling(r, &a)
+		if !hasFooling(&a) {
+			t.Fatalf("randFooling дал фейк без обманки: %s", a.String())
+		}
+	}
+}

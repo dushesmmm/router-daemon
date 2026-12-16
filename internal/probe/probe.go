@@ -34,6 +34,7 @@ const (
 	KindVoice        Kind = "voice"         // UDP IP Discovery к голосовому серверу Discord
 	KindMTProto      Kind = "mtproto"       // req_pq_multi к DC Telegram
 	KindPinImage     Kind = "pin-image"     // страница Pinterest → картинка i.pinimg.com → скачать
+	KindQUIC         Kind = "quic"          // QUIC Initial на URL:443 (хост), ждём ответ сервера
 )
 
 // Target – одна проба.
@@ -95,6 +96,9 @@ func DefaultTargets() []Target {
 		{Name: "pin-page", Category: "pinterest", Kind: KindGet, URL: "https://ru.pinterest.com/ideas/", MinBytes: 300 << 10, Weight: 2, Light: true},
 		{Name: "pin-www", Category: "pinterest", Kind: KindGet, URL: "https://www.pinterest.com/", MinBytes: 0},
 		{Name: "pin-img", Category: "pinterest", Kind: KindPinImage, URL: "https://ru.pinterest.com/ideas/", MinBytes: 20 << 10, Light: true},
+		// QUIC YouTube: только наблюдение сторожа, в оценку TCP-стратегий не входит
+		{Name: "yt-quic", Category: "quic", Kind: KindQUIC, URL: "www.youtube.com", Light: true, Timeout: 10 * time.Second},
+		{Name: "gv-quic", Category: "quic", Kind: KindQUIC, URL: "redirector.googlevideo.com", Light: true, Timeout: 10 * time.Second},
 		{Name: "ig-www", Category: "instagram", Kind: KindGet, URL: "https://www.instagram.com/", MinBytes: 100 << 10, Light: true},
 		{Name: "ig-cdn", Category: "instagram", Kind: KindPageAsset, URL: "https://www.instagram.com/", Weight: 2, Light: true,
 			Asset: `https:(?:\\?/){2}[a-z0-9.-]+\.(?:cdninstagram\.com|fbcdn\.net)(?:\\?/)[A-Za-z0-9_./\\%?=&;-]+`},
@@ -147,6 +151,8 @@ func (p *Prober) Run(ctx context.Context, t Target) Result {
 		r = p.pinImage(ctx, t)
 	case KindPageAsset:
 		r = p.pageAsset(ctx, t)
+	case KindQUIC:
+		r = p.quic(ctx, t.URL)
 	default:
 		r = Result{Stage: "config", Err: "неизвестный тип пробы " + string(t.Kind)}
 	}

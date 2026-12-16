@@ -41,7 +41,7 @@ const usage = `ztune – обход DPI с автоподбором страте
   ztune tune [категория] [--minutes N]  подобрать сейчас
   ztune apply <категория> "<стратегия>" применить вручную (с проверкой и откатом)
   ztune rollback <категория>           вернуть прошлую стратегию
-  ztune update [all|zapret2|blobs|lists|self]
+  ztune update [all|zapret2|blobs|lists|seeds|self]
   ztune init                           первичная настройка на роутере (списки, блобы, zapret2, боевой конфиг)
   ztune fw up|down                     поставить/снять правила nftables
   ztune status                         кратко о состоянии
@@ -49,6 +49,7 @@ const usage = `ztune – обход DPI с автоподбором страте
   ztune pins [--hosts]                 найти домены, которые режутся по IP, и подменить адрес
                                        (--hosts: записать подмены в hosts Windows, нужны права админа)
   ztune trace <url> [N]                время по шагам запроса через боевой путь
+  ztune vpn                            проверить туннель VPN-подсети (выходной IP)
   ztune bat [--out файл]               собрать батник для Flowseal (ПК) из лучших подобранных стратегий
                                        YouTube и Discord (сначала ztune tune youtube / discord)
   ztune gencheck [N]                   прогнать стартовые и N сгенерированных стратегий через --dry-run движка
@@ -114,6 +115,16 @@ func main() {
 		err = cmdGenCheck(c, args[1:])
 	case "bat":
 		err = cmdBat(c, args[1:])
+	case "vpn":
+		var env *tune.Env
+		if env, err = loadEnv(c); err == nil {
+			h := env.CheckVPN(ctx)
+			if !h.Enabled {
+				fmt.Println("VPN-подсеть не настроена (нет", c.VPNEnv+")")
+			} else {
+				fmt.Printf("VPN: ok=%v выход %s (%s) %s %s\n", h.OK, h.IP, h.Colo, h.RTT, h.Detail)
+			}
+		}
 	default:
 		fmt.Println(usage)
 		os.Exit(2)
@@ -348,6 +359,11 @@ func cmdInit(ctx context.Context, c config.Config, cfgPath string) error {
 	} else {
 		fmt.Println("блобы: изменено", n)
 	}
+	if n, err := cl.FlowsealSeeds(ctx, c); err != nil {
+		fmt.Println("стратегии из батников Flowseal:", err)
+	} else {
+		fmt.Println("стратегии из батников Flowseal:", n)
+	}
 	if c.ZapretDir != "" {
 		res, err := cl.Zapret2(ctx, c, st.Versions["zapret2"])
 		if err != nil {
@@ -418,6 +434,13 @@ func runUpdates(ctx context.Context, env *tune.Env, relay *tgrelay.Relay, what s
 		} else if n > 0 {
 			env.Log("info", "блобы обновлены (%d файлов)", n)
 			needRestart = true
+		}
+	}
+	if all || what == "seeds" {
+		if n, err := cl.FlowsealSeeds(ctx, c); err != nil {
+			env.Log("warn", "стратегии из батников Flowseal: %v", err)
+		} else {
+			env.Log("info", "стратегии из батников Flowseal: %d", n)
 		}
 	}
 	if (all || what == "zapret2") && c.ZapretDir != "" {
@@ -505,12 +528,19 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 	busyWhat := &atomic.Value{}
 	busyWhat.Store("")
 	srv := &admin.Server{Cfg: c, Env: env, Relay: relay, Version: version, Started: time.Now(), Busy: busy, BusyWhat: busyWhat,
+		CfgPath: cfgPath,
+		Restart: func() {
+			env.Log("info", "настройки изменены из админки, перезапуск")
+			_ = env.State.Save()
+			os.Exit(0) // procd (respawn) поднимет демона с новым конфигом
+		},
 		Act: admin.Actions{
 			Tune:     func(cat string, min int) { tuneNow(ctx, env, c, cat, min) },
 			Check:    func() { env.Watch(ctx) },
 			Update:   func() { runUpdates(ctx, env, relay, "all") },
 			Apply:    func(ctx context.Context, cat, s string) error { return env.Apply(ctx, cat, s, "из админки") },
 			Rollback: env.Rollback,
+			CheckVPN: func(ctx context.Context) tune.VPNHealth { return env.CheckVPN(ctx) },
 		}}
 	if c.AdminListen != "" {
 		hs := &http.Server{Addr: c.AdminListen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
@@ -537,6 +567,8 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 	nextTune := nextAt(c.TuneAt, time.Now())
 	nextUpdate := time.Now().Add(3 * time.Minute)
 	nextCF := time.Now().Add(20 * time.Second) // первая проверка подмен вскоре после старта
+	nextVPN := time.Now().Add(time.Minute)
+	vpnBusy := &atomic.Bool{}
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
 	env.Log("info", "следующий подбор: %s", nextTune.Format("02.01 15:04"))
@@ -555,6 +587,13 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 			if now.After(nextUpdate) {
 				nextUpdate = now.Add(c.UpdateEvery.Duration)
 				runExclusive("обновление", func() { runUpdates(ctx, env, relay, "all") })
+			}
+			if now.After(nextVPN) && c.VPNCheckEvery.Duration > 0 {
+				nextVPN = now.Add(c.VPNCheckEvery.Duration)
+				// лёгкая проверка, идёт параллельно подбору и не занимает busy
+				if vpnBusy.CompareAndSwap(false, true) {
+					go func() { defer vpnBusy.Store(false); env.CheckVPN(ctx); _ = env.State.Save() }()
+				}
 			}
 			if now.After(nextCF) {
 				nextCF = now.Add(6 * time.Hour)

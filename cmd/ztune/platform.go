@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"runtime"
 
 	"ztune/internal/config"
@@ -39,6 +40,14 @@ func buildEnv(c config.Config, st *tune.State) (*tune.Env, error) {
 		env.Test = probe.NewProber(netx.New(netx.Options{BindIP: bind, PortLo: c.WinPortLo, PortHi: c.WinPortHi, DNSServer: dns}))
 		env.StartTest = func(s strategy.Strategy) (engine.Tester, error) { return engine.StartTestWindows(c, s) }
 		return env, nil
+	}
+	if c.NoTCPTimestamps {
+		// собственные соединения роутера (пробы) идут без timestamps, как у Windows-клиента;
+		// транзитный трафик LAN это не трогает
+		strategy.NoTimestamps = true
+		if err := os.WriteFile("/proc/sys/net/ipv4/tcp_timestamps", []byte("0"), 0o644); err != nil {
+			env.Log("warn", "не выключил tcp_timestamps: %v", err)
+		}
 	}
 	env.Test = probe.NewProber(netx.New(netx.Options{Mark: c.TestMark, DNSServer: c.DNSServer}))
 	env.Prod = probe.NewProber(netx.New(netx.Options{DNSServer: c.DNSServer}))
