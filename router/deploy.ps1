@@ -1,5 +1,5 @@
 ﻿# Сборка, заливка на роутер и установка. Нужен вход по SSH под root (пароль или ключ).
-#   powershell -File router\deploy.ps1                       – роутер 192.168.1.1
+#   powershell -File router\deploy.ps1                       # роутер 192.168.1.1
 #   powershell -File router\deploy.ps1 -Router 192.168.10.1
 # Архитектура берётся из uname -m роутера. Повторный запуск обновляет ztune, настройки не трогает.
 param([string]$Router = "192.168.1.1")

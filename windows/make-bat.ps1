@@ -2,7 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File windows\make-bat.ps1 -Flowseal "C:\zapret-discord-youtube"
 # Параметры:
 #   -Flowseal  папка Flowseal zapret-discord-youtube (там bin\winws2.exe, lua\, service.bat)
-#   -Minutes   минут подбора на категорию (по умолчанию 15; больше – лучше результат)
+#   -Minutes   минут подбора на категорию (по умолчанию 15; чем больше, тем лучше результат)
 #   -Iface     сетевой адаптер для проверок (по умолчанию первый физический подключённый, мимо VPN)
 # Нужны права администратора (winws2 работает через WinDivert): без них скрипт перезапустится
 # с запросом UAC, а журнал покажет здесь же. Перед запуском закрой zapret/winws2. VPN-клиент можно
@@ -43,10 +43,10 @@ New-Item -ItemType Directory -Force $zt | Out-Null
 if ($Elevated) { Start-Transcript -Path $log -Force | Out-Null }
 try {
     foreach ($f in "bin\winws2.exe", "lua\blobs.lua", "lua\zapret-lib.lua", "lua\zapret-antidpi.lua", "service.bat") {
-        if (-not (Test-Path (Join-Path $Flowseal $f))) { throw "в $Flowseal нет $f – это точно папка Flowseal на winws2 (версия 2.x)?" }
+        if (-not (Test-Path (Join-Path $Flowseal $f))) { throw "в $Flowseal нет $f. Это точно папка Flowseal на winws2 (версия 2.x)?" }
     }
     $run = Get-Process winws, winws2 -ErrorAction SilentlyContinue
-    if ($run) { throw "уже работает $($run[0].Name) – закрой zapret (окно winws2 или service.bat → удалить службу) и запусти снова" }
+    if ($run) { throw "уже работает $($run[0].Name). Закрой zapret (окно winws2 или service.bat → удалить службу) и запусти снова" }
 
     if (-not $Iface) {
         $Iface = (Get-NetAdapter -Physical | Where-Object Status -eq "Up" | Sort-Object { $_.MediaType -notlike "*802.3*" }, ifIndex | Select-Object -First 1).Name

@@ -1,6 +1,6 @@
 // Package winbat собирает батник для Flowseal zapret-discord-youtube (winws2) из подобранных стратегий.
 //
-// Шаблон – general.bat Flowseal 2.0.0: тот же запуск, списки и игровой фильтр, но профили
+// Шаблон сделан из general.bat Flowseal 2.0.0: тот же запуск, списки и игровой фильтр, но профили
 // YouTube, Discord Media и общего списка берут стратегии, которые ztune подобрал на этом ПК.
 package winbat
 
@@ -15,7 +15,7 @@ import (
 //go:embed template.bat
 var template string
 
-// Render подставляет стратегии в шаблон. stamp – строка для комментария в начале файла
+// Render подставляет стратегии в шаблон. stamp: строка для комментария в начале файла
 // (только ASCII: cmd читает начало файла до chcp в кодовой странице OEM).
 // Discord-стратегия идёт и в общий список (Domain TLS, IP TLS), как в Flowseal.
 func Render(youtube, discord strategy.Strategy, stamp string) (string, error) {
@@ -41,7 +41,7 @@ func Render(youtube, discord strategy.Strategy, stamp string) (string, error) {
 	return strings.ReplaceAll(strings.ReplaceAll(out, "\r\n", "\n"), "\n", "\r\n"), nil
 }
 
-// lines – аргументы стратегии по одному на строку с переносом cmd (" ^").
+// lines раскладывает аргументы стратегии по одному на строку с переносом cmd (" ^").
 func lines(s strategy.Strategy) (string, error) {
 	args := s.Args()
 	if len(args) == 0 {

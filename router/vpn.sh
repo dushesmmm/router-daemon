@@ -1,20 +1,20 @@
 #!/bin/sh
 # VPN-подсеть для заблокированного: отдельный Wi-Fi (по умолчанию радио 2,4 ГГц) → своя подсеть → tun-vpn
 # (sing-box). Заблокированное в РФ (списки itdoginfo, Telegram, Meta, X, голос Discord, звонки)
-# уходит через VLESS Reality, всё остальное (российские сайты, Steam/Dota) – напрямую через wan
+# уходит через VLESS Reality, всё остальное (российские сайты, Steam/Dota) идёт напрямую через wan
 # с обходом ztune. Остальные Wi-Fi и провод остаются в обычной сети без VPN.
 #
-#   sh vpn.sh import   – прочитать ссылку vless://…security=reality… со stdin и записать vpn.env
-#   sh vpn.sh up       – настроить (можно повторять)
-#   sh vpn.sh down     – вернуть Wi-Fi в обычную сеть и выключить sing-box
-#   sh vpn.sh lists    – обновить списки заблокированного (cron, 04:40)
+#   sh vpn.sh import   # прочитать ссылку vless://…security=reality… со stdin и записать vpn.env
+#   sh vpn.sh up       # настроить (можно повторять)
+#   sh vpn.sh down     # вернуть Wi-Fi в обычную сеть и выключить sing-box
+#   sh vpn.sh lists    # обновить списки заблокированного (cron, 04:40)
 #   sh vpn.sh status
 #
-# Ключи и настройки – /etc/ztune/vpn.env (только на роутере, chmod 600, никуда не копировать):
-#   SERVER= PORT= SNI= PUB= UUID= SID=      – обязательно (VLESS + Reality, flow xtls-rprx-vision)
-#   NET=192.168.20                          – подсеть VPN-Wi-Fi, не должна совпадать с lan и сетью провайдера
-#   RADIO=default_radio0                    – секция wireless точки доступа, которая уходит в VPN
-#   EXTRA="steamcommunity.com steam-chat.com" – свои домены через VPN сверх списков
+# Ключи и настройки лежат в /etc/ztune/vpn.env (только на роутере, chmod 600, никуда не копировать):
+#   SERVER= PORT= SNI= PUB= UUID= SID=      # обязательно (VLESS + Reality, flow xtls-rprx-vision)
+#   NET=192.168.20                          # подсеть VPN-Wi-Fi, не должна совпадать с lan и сетью провайдера
+#   RADIO=default_radio0                    # секция wireless точки доступа, которая уходит в VPN
+#   EXTRA="steamcommunity.com steam-chat.com" # свои домены через VPN сверх списков
 # vpntun.input=ACCEPT обязателен: стек system возвращает пакеты в ядро через tun к слушателю sing-box.
 # Если sing-box упал, маршрут через tun-vpn пропадает и подсеть уходит в wan напрямую (с обходом).
 set -e
@@ -22,7 +22,7 @@ set -e
 ENV=${VPN_ENV:-/etc/ztune/vpn.env}
 NET=192.168.20
 TABLE=120
-# списки заблокированного: itdoginfo/allow-domains (домены – .srs из релиза через API, подсети – файлы в репо);
+# списки заблокированного: itdoginfo/allow-domains (домены берутся .srs из релиза через API, подсети файлами из репо);
 # github.com у части провайдеров закрыт, api.github.com и raw.githubusercontent.com открыты
 API=https://api.github.com/repos/itdoginfo/allow-domains/releases/latest
 LISTS=https://raw.githubusercontent.com/itdoginfo/allow-domains/main
@@ -32,11 +32,11 @@ RADIO=default_radio0
 # настройки из vpn.env перекрывают умолчания выше
 [ -r "$ENV" ] && . "$ENV"
 
-# phy – радио, на котором висит точка доступа RADIO (для wifi down/up)
+# phy: радио, на котором висит точка доступа RADIO (для wifi down/up)
 phy() { uci -q get wireless.$RADIO.device || echo radio0; }
 
 # fetch_srs скачивает .srs из последнего релиза; при ошибке остаётся прежний файл
-fetch_srs() { # $1 – файл в релизе, $2 – тег
+fetch_srs() { # $1: файл в релизе, $2: тег
 	u=$(echo "$REL_JSON" | grep -B3 "\"name\": \"$1\"" | grep -o "https://api.github.com/repos/[^\"]*assets/[0-9]*" | head -1)
 	[ -n "$u" ] && curl -fsSL -m 60 -H "Accept: application/octet-stream" -o "/etc/sing-box/$2.srs.new" "$u" &&
 		[ -s "/etc/sing-box/$2.srs.new" ] && mv "/etc/sing-box/$2.srs.new" "/etc/sing-box/$2.srs"
@@ -114,7 +114,7 @@ EOF
 	umask 022
 }
 
-# lists – ночное обновление списков (cron): перезапуск sing-box, только если конфиг или списки поменялись
+# lists: ночное обновление списков (cron): перезапуск sing-box, только если конфиг или списки поменялись
 lists() {
 	old=$(cat /etc/sing-box/*.srs /etc/sing-box/config.json 2>/dev/null | md5sum)
 	gen
@@ -201,7 +201,7 @@ EOF
 	/etc/init.d/sing-box restart
 	/etc/init.d/firewall reload
 	/etc/init.d/dnsmasq reload
-	# wifi reload не переносит точку доступа в другой мост – только down/up радио
+	# wifi reload не переносит точку доступа в другой мост, нужен down/up радио
 	wifi down $(phy); sleep 2; wifi up $(phy)
 	sleep 5
 	status
@@ -221,7 +221,7 @@ down() {
 	/etc/init.d/network reload
 	/etc/init.d/firewall reload
 	/etc/init.d/dnsmasq reload
-	# wifi reload не переносит точку доступа в другой мост – только down/up радио
+	# wifi reload не переносит точку доступа в другой мост, нужен down/up радио
 	wifi down $(phy); sleep 2; wifi up $(phy)
 	echo "VPN-подсеть убрана, Wi-Fi $RADIO снова в обычной сети"
 }

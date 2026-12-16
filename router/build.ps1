@@ -1,7 +1,7 @@
 ﻿# Сборка ztune под роутер (linux/<arch>) и под ПК (windows/amd64).
 # Запуск из корня проекта:
-#   powershell -File router\build.ps1              – под arm64 (Cudy WR3000S, Xiaomi AX3000T, большинство MT7981/MT7986)
-#   powershell -File router\build.ps1 -Arch mipsle – MT7621 и прочие mipsel
+#   powershell -File router\build.ps1              # arm64 (Cudy WR3000S, Xiaomi AX3000T, большинство MT7981/MT7986)
+#   powershell -File router\build.ps1 -Arch mipsle # MT7621 и прочие mipsel
 # Arch: arm64 | arm | mipsle | mips | amd64 (как GOARCH). deploy.ps1 выбирает сам по uname -m роутера.
 param([string]$Arch = "arm64")
 $ErrorActionPreference = "Stop"

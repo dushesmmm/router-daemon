@@ -230,7 +230,7 @@ func (s *State) setActive(cat, strat string) {
 	s.Active[cat] = strat
 }
 
-// Best – лучшая проверенная стратегия категории: запускается, прогнана не меньше minRuns раз
+// Best возвращает лучшую проверенную стратегию категории: она запускается, прогнана не меньше minRuns раз
 // и проходит ok (например, все её блобы есть на диске). Копия записи, без замка снаружи.
 func (s *State) Best(cat string, minRuns int, ok func(strat string) bool) (Entry, bool) {
 	s.mu.Lock()
