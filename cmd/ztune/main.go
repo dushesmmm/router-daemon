@@ -507,6 +507,23 @@ func runUpdates(ctx context.Context, env *tune.Env, relay *tgrelay.Relay, what s
 	}
 }
 
+// plainNotes убирает из описания релиза разметку GitHub и служебную строку «Full Changelog».
+func plainNotes(s string) string {
+	var out []string
+	for _, l := range strings.Split(strings.ReplaceAll(s, "\r", ""), "\n") {
+		if strings.Contains(l, "Full Changelog") {
+			continue
+		}
+		l = strings.ReplaceAll(strings.ReplaceAll(l, "**", ""), "__", "")
+		l = strings.TrimLeft(l, "# ")
+		if strings.HasPrefix(l, "* ") {
+			l = "- " + l[2:]
+		}
+		out = append(out, l)
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
+}
+
 // checkUpgrade смотрит, не вышла ли новая версия, и один раз пишет о ней в бота.
 func checkUpgrade(ctx context.Context, env *tune.Env, cl *update.Client) {
 	rel, newer, err := cl.CheckSelf(ctx, env.Cfg, version)
@@ -520,7 +537,7 @@ func checkUpgrade(ctx context.Context, env *tune.Env, cl *update.Client) {
 	env.State.Lock()
 	u := &env.State.Upgrade
 	u.Available, u.Latest, u.URL, u.Checked = newer, rel.Tag, rel.HTML, time.Now()
-	u.Notes = short(strings.TrimSpace(rel.Body), 1500)
+	u.Notes = short(plainNotes(rel.Body), 1500)
 	tell := newer && u.Notified != rel.Tag
 	if tell {
 		u.Notified = rel.Tag

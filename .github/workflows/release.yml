@@ -1,4 +1,5 @@
-# Релиз router-daemon: git tag v1.2.3 && git push origin v1.2.3
+# Релиз router-daemon: git tag -a v1.2.3 -m "что нового, по строке на пункт" && git push origin v1.2.3
+# Текст тега становится описанием релиза, его же роутеры присылают в бота.
 # Собирает ztune под все архитектуры роутеров и Windows и выкладывает релиз.
 # Роутеры раз в сутки видят новый релиз, пишут в бота и показывают плашку в админке.
 name: release
@@ -49,4 +50,4 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" dist/* \
             --title "router-daemon ${{ github.ref_name }}" \
-            --generate-notes
+            --notes-from-tag

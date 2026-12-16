@@ -315,7 +315,8 @@ VPN-подсети 127.0.0.1:2081, если она настроена, и пот
 
 ### Новые версии
 
-Релиз собирает GitHub Actions (`.github/workflows/release.yml`) по тегу: `git tag v1.2.3 && git push origin v1.2.3`.
+Релиз собирает GitHub Actions (`.github/workflows/release.yml`) по тегу: `git tag -a v1.2.3 -m "что нового" && git push origin v1.2.3`. Текст тега становится описанием
+релиза, и роутеры присылают его в бота, поэтому писать его для людей, по строке на пункт.
 В релизе `ztune-linux-<arm64|arm|mipsel|mips|x86_64>`, `ztune.exe` и `sha256sum.txt`; имена совпадают
 с `update.ArchDir()`. Демон через 3 минуты после старта и потом раз в сутки смотрит последний релиз
 `self_repo` (по умолчанию dushesmmm/router-demon, `"off"` выключает), один раз пишет о новой версии в бота
