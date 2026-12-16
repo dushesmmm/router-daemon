@@ -1,0 +1,52 @@
+# Релиз router-daemon: git tag v1.2.3 && git push origin v1.2.3
+# Собирает ztune под все архитектуры роутеров и Windows и выкладывает релиз.
+# Роутеры раз в сутки видят новый релиз, пишут в бота и показывают плашку в админке.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: test
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: build
+        env:
+          CGO_ENABLED: "0"
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -e
+          mkdir -p dist
+          ld="-s -w -X main.version=$VERSION"
+          GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$ld" -o dist/ztune-linux-arm64 ./cmd/ztune
+          GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags "$ld" -o dist/ztune-linux-arm ./cmd/ztune
+          GOOS=linux GOARCH=mipsle GOMIPS=softfloat go build -trimpath -ldflags "$ld" -o dist/ztune-linux-mipsel ./cmd/ztune
+          GOOS=linux GOARCH=mips GOMIPS=softfloat go build -trimpath -ldflags "$ld" -o dist/ztune-linux-mips ./cmd/ztune
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$ld" -o dist/ztune-linux-x86_64 ./cmd/ztune
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ld" -o dist/ztune.exe ./cmd/ztune
+          cd dist && sha256sum * > sha256sum.txt
+
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/* \
+            --title "router-daemon ${{ github.ref_name }}" \
+            --generate-notes

@@ -76,7 +76,7 @@ type Config struct {
 	UpdateEvery  Duration `json:"update_every"`
 	Zapret2Repo  string   `json:"zapret2_repo"`
 	FlowsealRepo string   `json:"flowseal_repo"`
-	SelfRepo     string   `json:"self_repo"` // "owner/name" для самообновления ztune; "" – выкл
+	SelfRepo     string   `json:"self_repo"` // "owner/name", откуда брать новые версии ztune; "off" – не проверять
 	GitHubProxy  string   `json:"github_proxy"`
 
 	// Telegram через WebSocket
@@ -106,6 +106,7 @@ type Config struct {
 // Default – настройки по умолчанию для роутера (или ПК, если запущено на Windows).
 func Default() Config {
 	c := Config{
+		SelfRepo:  DefaultSelfRepo,
 		StateDir:  "/etc/ztune",
 		RunDir:    "/tmp/ztune",
 		ZapretDir: "/opt/zapret2",
@@ -173,6 +174,9 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}
+	if c.SelfRepo == "" {
+		c.SelfRepo = DefaultSelfRepo // старые config.json сохранены с пустым self_repo
+	}
 	// в config.json мог остаться список проверок от старой версии: новые проверки по умолчанию
 	// (например, QUIC) дописываем по имени, свои и изменённые не трогаем
 	have := map[string]bool{}
@@ -186,6 +190,9 @@ func Load(path string) (Config, error) {
 	}
 	return c, nil
 }
+
+// DefaultSelfRepo – репозиторий с релизами router-daemon.
+const DefaultSelfRepo = "dushesmmm/router-demon"
 
 // Save пишет конфиг атомарно.
 func Save(path string, c Config) error {

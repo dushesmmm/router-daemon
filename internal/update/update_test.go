@@ -1,6 +1,9 @@
 package update
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // Эталон – вывод _dd() из tg-ws-proxy (proxy/config.py).
 func TestDecodeCF(t *testing.T) {
@@ -25,5 +28,27 @@ func TestCheckSHA(t *testing.T) {
 	}
 	if err := checkSHA([]byte("x"), "a.tar.gz", sums); err == nil {
 		t.Fatal("не заметил подмену")
+	}
+}
+
+func TestNewer(t *testing.T) {
+	pub := time.Date(2026, 12, 17, 10, 0, 0, 0, time.Local)
+	cases := []struct {
+		tag, ver string
+		want     bool
+	}{
+		{"v1.0.1", "v1.0.0", true},
+		{"v1.0.0", "v1.0.0", false},
+		{"v1.0.0", "v1.2.0", false},
+		{"v2.0.0", "v1.9.9", true},
+		{"v1.0.0", "2026.12.16-2046", true},  // своя сборка старше релиза
+		{"v1.0.0", "2026.12.17-1100", false}, // своя сборка новее
+		{"v1.0.0", "dev", false},
+		{"latest", "v1.0.0", false},
+	}
+	for _, c := range cases {
+		if got := Newer(c.tag, pub, c.ver); got != c.want {
+			t.Errorf("Newer(%q, %q) = %v, want %v", c.tag, c.ver, got, c.want)
+		}
 	}
 }

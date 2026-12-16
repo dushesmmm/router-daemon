@@ -406,6 +406,14 @@ func cmdInit(ctx context.Context, c config.Config, cfgPath string) error {
 
 func cmdUpdate(ctx context.Context, c config.Config, args []string) error {
 	what := catArg(args, "all")
+	if what == "self" && daemonUp(c) {
+		// бинарник подменяет демон: тогда он сам и перезапустится
+		b, err := daemonCall(ctx, c, http.MethodPost, "/api/upgrade", nil)
+		if err == nil {
+			fmt.Println(strings.TrimSpace(string(b)))
+		}
+		return err
+	}
 	env, err := loadEnv(c)
 	if err != nil {
 		return err
@@ -481,16 +489,52 @@ func runUpdates(ctx context.Context, env *tune.Env, relay *tgrelay.Relay, what s
 	if relay != nil && (all || what == "cf") {
 		relay.SetCF(cl.CFDomains(ctx))
 	}
-	if all || what == "self" {
+	if all {
+		checkUpgrade(ctx, env, cl)
+	}
+	if what == "self" { // ставится только по команде: из админки, бота или ztune update self
 		exe, _ := os.Executable()
 		if v, updated, err := cl.Self(ctx, c, version, exe); err != nil {
 			env.Log("warn", "самообновление: %v", err)
 		} else if updated {
 			env.Log("info", "ztune обновлён до %s, перезапускаюсь", v)
+			env.State.Lock()
+			env.State.Upgrade.Available = false
+			env.State.Unlock()
 			_ = env.State.Save()
 			os.Exit(0) // procd поднимет новый бинарник
 		}
 	}
+}
+
+// checkUpgrade смотрит, не вышла ли новая версия, и один раз пишет о ней в бота.
+func checkUpgrade(ctx context.Context, env *tune.Env, cl *update.Client) {
+	rel, newer, err := cl.CheckSelf(ctx, env.Cfg, version)
+	if err != nil {
+		env.Log("warn", "проверка новой версии: %v", err)
+		return
+	}
+	if rel.Tag == "" {
+		return
+	}
+	env.State.Lock()
+	u := &env.State.Upgrade
+	u.Available, u.Latest, u.URL, u.Checked = newer, rel.Tag, rel.HTML, time.Now()
+	u.Notes = short(strings.TrimSpace(rel.Body), 1500)
+	tell := newer && u.Notified != rel.Tag
+	if tell {
+		u.Notified = rel.Tag
+	}
+	env.State.Unlock()
+	if !tell {
+		return
+	}
+	env.Log("info", "вышла новая версия router-daemon %s (сейчас %s)", rel.Tag, version)
+	msg := fmt.Sprintf("Вышла новая версия router-daemon %s, у тебя %s.", rel.Tag, version)
+	if u.Notes != "" {
+		msg += "\n\nЧто нового:\n" + short(u.Notes, 1200)
+	}
+	env.Notify(msg + "\n\nОбновить: /upgrade или кнопка в админке.")
 }
 
 // nextAt – ближайшее время "ЧЧ:ММ" по местному времени.
@@ -538,15 +582,17 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 			Tune:     func(cat string, min int) { tuneNow(ctx, env, c, cat, min) },
 			Check:    func() { env.Watch(ctx) },
 			Update:   func() { runUpdates(ctx, env, relay, "all") },
+			Upgrade:  func() { runUpdates(ctx, env, relay, "self") },
 			Apply:    func(ctx context.Context, cat, s string) error { return env.Apply(ctx, cat, s, "из админки") },
 			Rollback: env.Rollback,
 			CheckVPN: func(ctx context.Context) tune.VPNHealth { return env.CheckVPN(ctx) },
 		}}
 	if tgBot != nil {
 		bd := &botDeps{env: env, c: c, relay: relay, busy: busy, busyWhat: busyWhat,
-			tuneFn: func(cat string, min int) string { return tuneNow(ctx, env, c, cat, min) },
-			update: func() { runUpdates(ctx, env, relay, "all") },
-			send:   func(s string) { _ = tgBot.Send(s) }}
+			tuneFn:  func(cat string, min int) string { return tuneNow(ctx, env, c, cat, min) },
+			update:  func() { runUpdates(ctx, env, relay, "all") },
+			upgrade: func() { runUpdates(ctx, env, relay, "self") },
+			send:    func(s string) { _ = tgBot.Send(s) }}
 		go tgBot.Serve(ctx, botCommands, bd.handle, func(f string, a ...any) { env.Log("warn", f, a...) })
 		env.Notify("router-daemon запущен, версия " + version + ". Команды: /help")
 	}

@@ -31,6 +31,7 @@ type Actions struct {
 	Tune     func(cat string, minutes int) // подбор в фоне: cat="" – ночной по всем категориям
 	Check    func()                        // проверка сторожем (в фоне)
 	Update   func()                        // обновления (в фоне)
+	Upgrade  func()                        // поставить новую версию ztune (при успехе процесс перезапускается)
 	Apply    func(ctx context.Context, cat, strat string) error
 	Rollback func(ctx context.Context, cat string) error
 	CheckVPN func(ctx context.Context) tune.VPNHealth
@@ -72,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/check", s.bg("проверка", func() { s.Act.Check() }))
 	mux.HandleFunc("POST /api/update", s.bg("обновление", func() { s.Act.Update() }))
+	mux.HandleFunc("POST /api/upgrade", s.bg("обновление ztune", func() { s.Act.Upgrade() }))
 	mux.HandleFunc("POST /api/apply", s.apply)
 	mux.HandleFunc("POST /api/rollback", s.rollback)
 	mux.HandleFunc("POST /api/vpn-check", s.vpnCheck)
@@ -174,7 +176,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"health": d.Health, "active": d.Active, "fallback": d.Fallback, "history": d.History,
 		"board": board, "events": ev, "last_tune": d.LastTune, "report": d.Report,
 		"voice": d.Voice, "versions": d.Versions, "tune_at": s.Cfg.TuneAt,
-		"vpn": d.VPN, "system": s.sys.Read(), "categories": s.Cfg.Categories,
+		"vpn": d.VPN, "system": s.sys.Read(), "upgrade": d.Upgrade, "categories": s.Cfg.Categories,
 		"no_tcp_timestamps": s.Cfg.NoTCPTimestamps, "watch_every": s.Cfg.WatchEvery.String(),
 	}
 	fs := flowseal.Load(s.Cfg.StateDir)

@@ -60,6 +60,17 @@ type Data struct {
 	Versions map[string]string   `json:"versions"` // zapret2, blobs, lists, ztune
 	Pins     map[string]string   `json:"pins"`     // домен → рабочий IP (свой адрес режется по IP)
 	VPN      VPNHealth           `json:"vpn"`      // сторож VPN-подсети
+	Upgrade  UpgradeInfo         `json:"upgrade"`  // новая версия router-daemon, если вышла
+}
+
+// UpgradeInfo – последний релиз router-daemon на GitHub.
+type UpgradeInfo struct {
+	Available bool      `json:"available"` // новее запущенной
+	Latest    string    `json:"latest"`
+	Notes     string    `json:"notes,omitempty"`
+	URL       string    `json:"url,omitempty"`
+	Checked   time.Time `json:"checked"`
+	Notified  string    `json:"notified,omitempty"` // о какой версии уже написали в бота
 }
 
 // Health – состояние категории по последней проверке.

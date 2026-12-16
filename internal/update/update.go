@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -68,8 +69,11 @@ func (cl *Client) get(ctx context.Context, url string, limit int64) ([]byte, err
 
 // Release – последний релиз репозитория.
 type Release struct {
-	Tag    string `json:"tag_name"`
-	Assets []struct {
+	Tag       string    `json:"tag_name"`
+	Body      string    `json:"body"`     // описание релиза (что нового)
+	HTML      string    `json:"html_url"` // страница релиза
+	Published time.Time `json:"published_at"`
+	Assets    []struct {
 		Name   string `json:"name"`
 		API    string `json:"url"`
 		URL    string `json:"browser_download_url"`
@@ -400,15 +404,9 @@ func merge(lists ...[]string) []string {
 // Self обновляет сам ztune из релизов SelfRepo (ассет ztune-linux-<arch>).
 // После успешной замены процесс надо перезапустить (procd сделает это сам при выходе).
 func (cl *Client) Self(ctx context.Context, c config.Config, version, exe string) (string, bool, error) {
-	if c.SelfRepo == "" {
-		return version, false, nil
-	}
-	rel, err := cl.Latest(ctx, c.SelfRepo)
-	if err != nil {
+	rel, newer, err := cl.CheckSelf(ctx, c, version)
+	if err != nil || !newer {
 		return version, false, err
-	}
-	if rel.Tag == version {
-		return version, false, nil
 	}
 	name := "ztune-linux-" + strings.TrimPrefix(ArchDir(), "linux-")
 	url := rel.asset(name)
@@ -436,4 +434,61 @@ func (cl *Client) Self(ctx context.Context, c config.Config, version, exe string
 		return version, false, err
 	}
 	return rel.Tag, true, nil
+}
+
+// CheckSelf смотрит последний релиз SelfRepo и говорит, новее ли он запущенной версии.
+func (cl *Client) CheckSelf(ctx context.Context, c config.Config, version string) (Release, bool, error) {
+	if c.SelfRepo == "" || c.SelfRepo == "off" {
+		return Release{}, false, nil
+	}
+	rel, err := cl.Latest(ctx, c.SelfRepo)
+	if err != nil {
+		return rel, false, err
+	}
+	return rel, Newer(rel.Tag, rel.Published, version), nil
+}
+
+// Newer: релиз tag новее запущенной версии? Релизы – vX.Y.Z. Своя сборка (build.ps1)
+// помечена временем сборки "2006.01.02-1504": тогда новее релиз, опубликованный позже неё.
+// "dev" и непонятные версии обновлений не предлагают.
+func Newer(tag string, published time.Time, version string) bool {
+	if tag == "" || tag == version {
+		return false
+	}
+	rt, ok := semver(tag)
+	if !ok {
+		return false
+	}
+	// метка сборки "2026.12.16-2046" сама похожа на semver, поэтому проверяется первой
+	if built, err := time.ParseInLocation("2006.01.02-1504", version, time.Local); err == nil {
+		return published.After(built)
+	}
+	if lv, ok := semver(version); ok {
+		for i := range rt {
+			if rt[i] != lv[i] {
+				return rt[i] > lv[i]
+			}
+		}
+	}
+	return false
+}
+
+func semver(v string) ([3]int, bool) {
+	var out [3]int
+	v = strings.TrimPrefix(v, "v")
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		v = v[:i]
+	}
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return out, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return out, false
+		}
+		out[i] = n
+	}
+	return out, true
 }

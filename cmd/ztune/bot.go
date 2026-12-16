@@ -23,6 +23,7 @@ var botCommands = []notify.Command{
 	{Name: "vpn", Help: "проверить туннель VPN-подсети"},
 	{Name: "update", Help: "обновить zapret2, блобы, списки"},
 	{Name: "log", Help: "последние события"},
+	{Name: "upgrade", Help: "поставить новую версию router-daemon"},
 	{Name: "help", Help: "что умеет бот"},
 }
 
@@ -34,6 +35,7 @@ type botDeps struct {
 	busyWhat *atomic.Value
 	tuneFn   func(cat string, minutes int) string
 	update   func()
+	upgrade  func()
 	send     func(string)
 	sys      sysinfo.Sampler
 }
@@ -129,6 +131,21 @@ func (b *botDeps) handle(ctx context.Context, cmd string, args []string) string 
 			return msg
 		}
 		return "Обновляю, пару минут."
+	case "upgrade":
+		u := b.env.State.Snapshot().Upgrade
+		if !u.Available {
+			if u.Latest != "" {
+				return "Новых версий нет, у тебя " + version + ", последняя " + u.Latest + "."
+			}
+			return "Новых версий нет, у тебя " + version + "."
+		}
+		if msg := b.bg("обновление ztune из бота", func() {
+			b.upgrade() // при успехе процесс перезапускается и пишет «запущен, версия …»
+			b.send("Не обновился, причина в /log.")
+		}); msg != "" {
+			return msg
+		}
+		return "Ставлю " + u.Latest + ". Через полминуты придёт «router-daemon запущен» с новой версией."
 	case "log":
 		ev := b.env.State.Snapshot().Events
 		if len(ev) > 15 {

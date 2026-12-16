@@ -73,6 +73,9 @@ input,textarea{width:100%;font:16px var(--sans);color:var(--ink);background:var(
 textarea{min-height:200px;font:14px/1.5 var(--mono)}
 .check{display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:15px}
 .check input{width:20px;min-height:20px;margin-top:3px;flex:none}
+.upg{display:none;margin-top:20px;padding:14px 16px;border-left:4px solid var(--red);background:var(--panel)}
+.upg.on{display:block}
+.upg p{margin:4px 0 10px;white-space:pre-wrap;font-size:14px;color:var(--mute);max-height:9em;overflow:auto}
 .log div{padding:6px 0;border-bottom:1px solid var(--rule);font-size:14px;white-space:pre-wrap}
 .log .warn{color:var(--amber)}.log .error{color:var(--red)}
 #toast{position:fixed;bottom:16px;right:16px;left:16px;margin-left:auto;max-width:440px;background:var(--ink);color:var(--bg);padding:12px 16px;display:none;z-index:5}
@@ -101,6 +104,7 @@ textarea{min-height:200px;font:14px/1.5 var(--mono)}
 <section class="page" id="p-overview">
   <h1 id="verdict">Загружаю…</h1>
   <p class="lead" id="lead"></p>
+  <div class="upg" id="upg"></div>
   <div class="figs" id="figs"></div>
   <div class="btns" style="justify-content:flex-start;margin:24px 0 8px">
     <button class="go" onclick="act('check')">Проверить сейчас</button>
@@ -240,6 +244,13 @@ window.vpnCheck = async () => {
   try { const h = await api("POST", "/api/vpn-check"); toast(h.ok ? "VPN работает, выход " + h.ip : "VPN не отвечает: " + (h.detail || "")); } catch (e) { toast(e.message); }
   load();
 };
+window.upgrade = async () => {
+  try {
+    await api("POST", "/api/upgrade");
+    toast("Ставлю новую версию, через полминуты страница обновится сама");
+    setTimeout(() => location.reload(), 30000);
+  } catch (e) { toast(e.message); }
+};
 window.pickCat = c => { cat = c; render(); };
 window.pickList = n => { list = n; loadList(); };
 
@@ -268,6 +279,16 @@ function render() {
       + Object.entries(sy.procs || {}).map(([n, up]) => `<span class="${up ? "ok" : "bad"}">${esc(n)} ${up ? "работает" : "не запущен"}</span>`).join("")
     : `<span>ztune ${esc(s.version)}</span>`;
   $("busy").textContent = s.busy ? "Сейчас идёт: " + s.busy_what : "";
+
+  // новая версия
+  const up = s.upgrade || {};
+  $("upg").classList.toggle("on", !!up.available);
+  $("upg").innerHTML = up.available ? `<h3>Вышла версия ${esc(up.latest)}, у тебя ${esc(s.version)}</h3>
+    ${up.notes ? `<p>${esc(up.notes)}</p>` : ""}
+    <div class="btns" style="justify-content:flex-start">
+      <button class="go" onclick="upgrade()">Обновить</button>
+      ${up.url ? `<a class="small" style="align-self:center;color:var(--ink)" href="${esc(up.url)}" target="_blank" rel="noopener">что изменилось на GitHub</a>` : ""}
+    </div>` : "";
 
   // главный вывод
   const known = cats.filter(c => health[c]);
