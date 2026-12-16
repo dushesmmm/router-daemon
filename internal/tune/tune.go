@@ -36,6 +36,8 @@ type Env struct {
 	Notify func(string)
 
 	busy sync.Mutex // один подбор/переключение за раз
+
+	lastEmergency map[string]time.Time // когда был экстренный подбор категории (под State.mu)
 }
 
 // Log пишет событие в журнал состояния и в stdout.

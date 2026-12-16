@@ -86,7 +86,7 @@ sh /etc/ztune/vpn.sh status   VPN-подсеть, если включена
 | `tg_relay` | `true` | Telegram через WebSocket |
 | `no_tcp_timestamps` | `true` | подбирать с расчётом на компьютеры с Windows (подробно в AGENTS.md) |
 | `admin_token` | пусто | пароль на админку |
-| `notify_token`, `notify_chat` | пусто | бот, который пишет о переключениях |
+| `notify_token`, `notify_chat` | пусто | Telegram-бот: пишет о переключениях и падениях, принимает команды `/status`, `/check`, `/tune`, `/rollback`, `/vpn`, `/update`, `/log` (только от этого chat id) |
 | `fallback_on_hook` | пусто | скрипт запасного пути (например, пустить категорию через VPN) |
 
 ## Обновление

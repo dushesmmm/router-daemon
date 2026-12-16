@@ -542,6 +542,14 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 			Rollback: env.Rollback,
 			CheckVPN: func(ctx context.Context) tune.VPNHealth { return env.CheckVPN(ctx) },
 		}}
+	if tgBot != nil {
+		bd := &botDeps{env: env, c: c, relay: relay, busy: busy, busyWhat: busyWhat,
+			tuneFn: func(cat string, min int) string { return tuneNow(ctx, env, c, cat, min) },
+			update: func() { runUpdates(ctx, env, relay, "all") },
+			send:   func(s string) { _ = tgBot.Send(s) }}
+		go tgBot.Serve(ctx, botCommands, bd.handle, func(f string, a ...any) { env.Log("warn", f, a...) })
+		env.Notify("router-daemon запущен, версия " + version + ". Команды: /help")
+	}
 	if c.AdminListen != "" {
 		hs := &http.Server{Addr: c.AdminListen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 		go func() {

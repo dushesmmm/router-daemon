@@ -41,6 +41,9 @@ func (e *Env) Watch(ctx context.Context) {
 	defer e.busy.Unlock()
 	e.learnVoice()
 	cats := append(append([]string{}, e.Cfg.Categories...), "discord-voice", "quic")
+	// сначала все категории и дешёвое переключение по рейтингу, экстренные подборы потом:
+	// иначе 25 минут подбора одной категории держат остальные упавшими
+	var emergency []string
 	for _, cat := range cats {
 		score, res := e.CheckProd(ctx, cat)
 		allSkipped := true
@@ -87,13 +90,26 @@ func (e *Env) Watch(ctx context.Context) {
 			continue
 		}
 		e.Log("warn", "%s: упало (%.2f, %d раз подряд): %s", cat, score, h.FailsInRow, h.Detail)
-		e.failover(ctx, cat)
+		if !e.failover(ctx, cat) {
+			emergency = append(emergency, cat)
+		}
 	}
 	_ = e.State.Save()
+	for _, cat := range emergency {
+		if ctx.Err() != nil {
+			return
+		}
+		e.emergencyTune(ctx, cat)
+		_ = e.State.Save()
+	}
 }
 
-// failover пробует следующих из рейтинга, потом экстренный подбор, потом запасной путь.
-func (e *Env) failover(ctx context.Context, cat string) {
+// emergencyEvery – не чаще одного экстренного подбора на категорию: если сервис режут
+// целиком, подбор раз в 2 минуты только грузит роутер. Ночной подбор всё равно попробует.
+const emergencyEvery = 3 * time.Hour
+
+// failover пробует следующих из рейтинга. false – ничего не поднялось, нужен экстренный подбор.
+func (e *Env) failover(ctx context.Context, cat string) bool {
 	e.State.mu.Lock()
 	active := e.State.Active[cat]
 	if en := e.State.entry(cat, active); en != nil {
@@ -111,8 +127,8 @@ func (e *Env) failover(ctx context.Context, cat string) {
 			continue
 		}
 		s, err := strategy.Parse(en.Strategy)
-		if err != nil {
-			continue
+		if err != nil || strategy.Validate(s) != nil {
+			continue // например, fake только с tcp_ts при выключенных timestamps
 		}
 		tried++
 		// сначала дешёвая проверка на тестовом пути, только потом в бой
@@ -127,9 +143,27 @@ func (e *Env) failover(ctx context.Context, cat string) {
 		}
 		if err := e.Apply(ctx, cat, en.Strategy, "сторож"); err == nil {
 			e.resetFails(cat)
-			return
+			return true
 		}
 	}
+	return false
+}
+
+// emergencyTune – экстренный подбор упавшей категории и запасной путь на время подбора.
+func (e *Env) emergencyTune(ctx context.Context, cat string) {
+	e.State.mu.Lock()
+	active := e.State.Active[cat]
+	last := e.lastEmergency[cat]
+	e.State.mu.Unlock()
+	if time.Since(last) < emergencyEvery {
+		return
+	}
+	e.State.mu.Lock()
+	if e.lastEmergency == nil {
+		e.lastEmergency = map[string]time.Time{}
+	}
+	e.lastEmergency[cat] = time.Now()
+	e.State.mu.Unlock()
 	e.Log("warn", "%s: из рейтинга ничего не поднялось, экстренный подбор", cat)
 	e.notify("%s: обход упал, запасных нет, запускаю экстренный подбор", cat)
 	e.fallbackOn(cat)

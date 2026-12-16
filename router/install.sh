@@ -9,6 +9,7 @@ SRC=$(cd "$(dirname "$0")" && pwd)
 say() { echo "== $*"; }
 
 [ -f "$SRC/ztune" ] || { echo "нет $SRC/ztune (собери: router/build.ps1)"; exit 1; }
+chmod +x "$SRC/ztune" # scp из Windows не переносит право на запуск
 "$SRC/ztune" version >/dev/null 2>&1 || { echo "ztune не запускается: собран не под $(uname -m)?"; exit 1; }
 
 say "пакеты"
