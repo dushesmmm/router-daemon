@@ -1,0 +1,246 @@
+package tune
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"ztune/internal/probe"
+	"ztune/internal/strategy"
+)
+
+// CheckProd – лёгкая проверка категории через боевой путь.
+func (e *Env) CheckProd(ctx context.Context, cat string) (float64, []probe.Result) {
+	ts := e.Cfg.TargetsFor(cat, true)
+	if cat == "discord-voice" {
+		e.State.mu.Lock()
+		eps := e.voiceEndpoints()
+		e.State.mu.Unlock()
+		for i := range ts {
+			ts[i].Endpoints = eps
+		}
+	}
+	return runTargets(ctx, e.Prod, ts, 1)
+}
+
+// Watch – одна итерация сторожа: проверить категории, при падении переключиться.
+func (e *Env) Watch(ctx context.Context) {
+	if e.Prod == nil {
+		return
+	}
+	if !e.busy.TryLock() {
+		return // идёт подбор – не мешаем
+	}
+	defer e.busy.Unlock()
+	e.learnVoice()
+	cats := append(append([]string{}, e.Cfg.Categories...), "discord-voice")
+	for _, cat := range cats {
+		score, res := e.CheckProd(ctx, cat)
+		allSkipped := true
+		for _, r := range res {
+			if !r.Skipped {
+				allSkipped = false
+			}
+		}
+		if allSkipped {
+			continue
+		}
+		e.State.mu.Lock()
+		h := e.State.Health[cat]
+		h.Score, h.Checked, h.Detail = score, time.Now(), describe(res)
+		h.OK = score >= 0.75
+		if h.OK {
+			h.FailsInRow = 0
+		} else {
+			h.FailsInRow++
+		}
+		e.State.Health[cat] = h
+		fallback := e.State.Fallback[cat]
+		e.State.mu.Unlock()
+
+		if h.OK && fallback {
+			e.fallbackOff(cat)
+		}
+		if h.OK || h.FailsInRow < e.Cfg.FailsToSwitch {
+			continue
+		}
+		if cat == "discord-voice" {
+			// голос пока не подбирается автоматически – только сообщаем
+			if h.FailsInRow == e.Cfg.FailsToSwitch {
+				e.Log("warn", "голос Discord не проходит: %s", h.Detail)
+				e.notify("Голос Discord не проходит (%s)", h.Detail)
+			}
+			continue
+		}
+		e.Log("warn", "%s: упало (%.2f, %d раз подряд): %s", cat, score, h.FailsInRow, h.Detail)
+		e.failover(ctx, cat)
+	}
+	_ = e.State.Save()
+}
+
+// failover пробует следующих из рейтинга, потом экстренный подбор, потом запасной путь.
+func (e *Env) failover(ctx context.Context, cat string) {
+	e.State.mu.Lock()
+	active := e.State.Active[cat]
+	if en := e.State.entry(cat, active); en != nil {
+		en.ProdFails++
+	}
+	board := e.State.sorted(cat)
+	e.State.mu.Unlock()
+
+	tried := 0
+	for _, en := range board {
+		if tried >= 5 || ctx.Err() != nil {
+			break
+		}
+		if en.Strategy == active || en.Invalid != "" || en.Score < 0.6 {
+			continue
+		}
+		s, err := strategy.Parse(en.Strategy)
+		if err != nil {
+			continue
+		}
+		tried++
+		// сначала дешёвая проверка на тестовом пути, только потом в бой
+		ev := e.Evaluate(ctx, cat, s, 1)
+		e.State.mu.Lock()
+		if ev.Invalid == "" {
+			en.record(ev.Score, 1)
+		}
+		e.State.mu.Unlock()
+		if ev.Score < 0.85 {
+			continue
+		}
+		if err := e.Apply(ctx, cat, en.Strategy, "сторож"); err == nil {
+			e.resetFails(cat)
+			return
+		}
+	}
+	e.Log("warn", "%s: из рейтинга ничего не поднялось, экстренный подбор", cat)
+	e.notify("%s: обход упал, запасных нет, запускаю экстренный подбор", cat)
+	e.fallbackOn(cat)
+	rep := e.TuneCategory(ctx, cat, time.Now().Add(e.Cfg.TuneBudget.Duration/3), true)
+	e.Log("info", "экстренный подбор: %s", rep)
+	e.State.mu.Lock()
+	changed := e.State.Active[cat] != active
+	e.State.mu.Unlock()
+	if changed {
+		e.resetFails(cat)
+		e.fallbackOff(cat)
+	}
+}
+
+func (e *Env) resetFails(cat string) {
+	e.State.mu.Lock()
+	h := e.State.Health[cat]
+	h.FailsInRow, h.OK = 0, true
+	e.State.Health[cat] = h
+	e.State.mu.Unlock()
+}
+
+func (e *Env) fallbackOn(cat string) {
+	e.State.mu.Lock()
+	already := e.State.Fallback[cat]
+	e.State.Fallback[cat] = true
+	e.State.mu.Unlock()
+	if already || e.Cfg.FallbackOnHook == "" {
+		return
+	}
+	if out, err := exec.Command(e.Cfg.FallbackOnHook, cat).CombinedOutput(); err != nil {
+		e.Log("error", "запасной путь для %s не включился: %v %s", cat, err, out)
+		return
+	}
+	e.Log("warn", "%s пущен запасным путём (хук)", cat)
+}
+
+func (e *Env) fallbackOff(cat string) {
+	e.State.mu.Lock()
+	was := e.State.Fallback[cat]
+	e.State.Fallback[cat] = false
+	e.State.mu.Unlock()
+	if !was || e.Cfg.FallbackOffHook == "" {
+		return
+	}
+	_ = exec.Command(e.Cfg.FallbackOffHook, cat).Run()
+	e.Log("info", "%s снова идёт через обход, запасной путь выключен", cat)
+}
+
+// Порты голоса Discord.
+func isVoicePort(p int) bool {
+	return (p >= 50000 && p <= 50100) || (p >= 19294 && p <= 19344)
+}
+
+// learnVoice подсматривает в conntrack адреса голосовых серверов Discord,
+// к которым ходили устройства в сети. Нужен для пробы голоса.
+func (e *Env) learnVoice() {
+	f, err := os.Open("/proc/net/nf_conntrack")
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	found := map[string]bool{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		line := sc.Text()
+		if !strings.Contains(line, " udp ") {
+			continue
+		}
+		var dst string
+		var dport int
+		for _, fld := range strings.Fields(line) {
+			if strings.HasPrefix(fld, "dst=") && dst == "" {
+				dst = fld[4:]
+			}
+			if strings.HasPrefix(fld, "dport=") && dport == 0 {
+				dport, _ = strconv.Atoi(fld[6:])
+			}
+		}
+		ip := net.ParseIP(dst)
+		if ip == nil || ip.To4() == nil || ip.IsPrivate() || !isVoicePort(dport) {
+			continue
+		}
+		found[fmt.Sprintf("%s:%d", dst, dport)] = true
+	}
+	if len(found) == 0 {
+		return
+	}
+	e.State.mu.Lock()
+	defer e.State.mu.Unlock()
+	now := time.Now()
+	idx := map[string]int{}
+	for i, v := range e.State.Voice {
+		idx[v.Addr] = i
+	}
+	for a := range found {
+		if i, ok := idx[a]; ok {
+			e.State.Voice[i].Seen = now
+		} else {
+			e.State.Voice = append(e.State.Voice, VoiceEP{Addr: a, Seen: now})
+		}
+	}
+	// свежие первыми, держим не больше 8, старше недели выкидываем
+	sort.Slice(e.State.Voice, func(i, j int) bool { return e.State.Voice[i].Seen.After(e.State.Voice[j].Seen) })
+	var keep []VoiceEP
+	for _, v := range e.State.Voice {
+		if len(keep) < 8 && now.Sub(v.Seen) < 7*24*time.Hour {
+			keep = append(keep, v)
+		}
+	}
+	e.State.Voice = keep
+}
+
+func (e *Env) voiceEndpoints() []string {
+	var out []string
+	for _, v := range e.State.Voice {
+		out = append(out, v.Addr)
+	}
+	return out
+}

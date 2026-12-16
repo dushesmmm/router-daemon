@@ -1,0 +1,677 @@
+// ztune – свой обход DPI с ночным автоподбором стратегий для nfqws2 (zapret2).
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"math/rand"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	_ "golang.org/x/crypto/x509roots/fallback" // корневые сертификаты, если на роутере нет ca-bundle
+
+	"ztune/internal/admin"
+	"ztune/internal/config"
+	"ztune/internal/engine"
+	"ztune/internal/netx"
+	"ztune/internal/probe"
+	"ztune/internal/strategy"
+	"ztune/internal/tgrelay"
+	"ztune/internal/tune"
+	"ztune/internal/update"
+)
+
+var version = "dev"
+
+const usage = `ztune – обход DPI с автоподбором стратегий
+
+  ztune daemon                         сторож, ночной подбор, обновления, админка, Telegram-WS
+  ztune probe [категория] [--prod]     прогнать пробы (без обхода / через боевой путь)
+  ztune eval "<стратегия>" [категория]  оценить одну стратегию на тестовом движке
+  ztune tune [категория] [--minutes N]  подобрать сейчас
+  ztune apply <категория> "<стратегия>" применить вручную (с проверкой и откатом)
+  ztune rollback <категория>           вернуть прошлую стратегию
+  ztune update [all|zapret2|blobs|lists|self]
+  ztune init                           первичная настройка на роутере (списки, блобы, zapret2, боевой конфиг)
+  ztune fw up|down                     поставить/снять правила nftables
+  ztune status                         кратко о состоянии
+  ztune tg-selftest                    проверить Telegram-ретранслятор (рукопожатие с DC через WS)
+  ztune pins [--hosts]                 найти домены, которые режутся по IP, и подменить адрес
+                                       (--hosts: записать подмены в hosts Windows, нужны права админа)
+  ztune trace <url> [N]                время по шагам запроса через боевой путь
+  ztune gencheck [N]                   прогнать стартовые и N сгенерированных стратегий через --dry-run движка
+  ztune version
+
+Категории: youtube, discord, pinterest, instagram, whatsapp. Конфиг: -c /etc/ztune/config.json`
+
+func main() {
+	cfgPath := defaultConfigPath()
+	args := os.Args[1:]
+	if len(args) >= 2 && (args[0] == "-c" || args[0] == "--config") {
+		cfgPath, args = args[1], args[2:]
+	}
+	if len(args) == 0 {
+		fmt.Println(usage)
+		os.Exit(2)
+	}
+	if args[0] == "version" || args[0] == "--version" {
+		fmt.Println(version)
+		return
+	}
+	c, err := config.Load(cfgPath)
+	if err != nil {
+		fatal(err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	switch args[0] {
+	case "daemon":
+		err = daemon(ctx, c, cfgPath)
+	case "probe":
+		err = cmdProbe(ctx, c, args[1:])
+	case "eval":
+		err = cmdEval(ctx, c, args[1:])
+	case "tune":
+		err = cmdTune(ctx, c, args[1:])
+	case "apply":
+		err = cmdApply(ctx, c, args[1:])
+	case "rollback":
+		err = cmdRollback(ctx, c, args[1:])
+	case "update":
+		err = cmdUpdate(ctx, c, args[1:])
+	case "init":
+		err = cmdInit(ctx, c, cfgPath)
+	case "fw":
+		if len(args) < 2 {
+			err = fmt.Errorf("fw up|down")
+		} else if args[1] == "up" {
+			err = engine.FwUp(c)
+		} else {
+			err = engine.FwDown()
+		}
+	case "status":
+		err = cmdStatus(c)
+	case "tg-selftest":
+		err = cmdTGSelftest(ctx, c, args[1:])
+	case "pins":
+		err = cmdPins(ctx, c, args[1:])
+	case "trace":
+		err = cmdTrace(ctx, c, args[1:])
+	case "gencheck":
+		err = cmdGenCheck(c, args[1:])
+	default:
+		fmt.Println(usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fatal(err)
+	}
+}
+
+func defaultConfigPath() string {
+	return filepath.Join(config.Default().StateDir, "config.json")
+}
+
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, "ошибка:", err)
+	os.Exit(1)
+}
+
+func loadEnv(c config.Config) (*tune.Env, error) {
+	st, err := tune.LoadState(c)
+	if err != nil {
+		return nil, err
+	}
+	return buildEnv(c, st)
+}
+
+func catArg(args []string, def string) string {
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			return a
+		}
+	}
+	return def
+}
+
+func printResults(res []probe.Result) {
+	for _, r := range res {
+		st := "OK  "
+		if r.Skipped {
+			st = "SKIP"
+		} else if !r.OK {
+			st = "FAIL"
+		}
+		extra := ""
+		if r.Stage != "" {
+			extra = " [" + r.Stage + "] " + r.Err
+		}
+		fmt.Printf("  %s %-10s %8d байт %6s%s\n", st, r.Target, r.Bytes, r.Duration.Round(10*time.Millisecond), extra)
+	}
+}
+
+func cmdProbe(ctx context.Context, c config.Config, args []string) error {
+	env, err := loadEnv(c)
+	if err != nil {
+		return err
+	}
+	prod := false
+	for _, a := range args {
+		if a == "--prod" {
+			prod = true
+		}
+	}
+	cats := c.Categories
+	if cat := catArg(args, ""); cat != "" {
+		cats = []string{cat}
+	}
+	// при работающем демоне подмены ведёт он, иначе два процесса перетирают dnsmasq
+	if !daemonUp(c) {
+		env.RefreshPins(ctx)
+	}
+	if p := env.State.Snapshot().Pins; len(p) > 0 {
+		fmt.Println("подмена адресов:", p)
+	}
+	for _, cat := range cats {
+		var score float64
+		var res []probe.Result
+		if prod {
+			if env.Prod == nil {
+				return fmt.Errorf("боевого пути нет (это не роутер)")
+			}
+			score, res = env.CheckProd(ctx, cat)
+		} else {
+			score, res = env.Baseline(ctx, cat)
+		}
+		fmt.Printf("%s: %.2f\n", cat, score)
+		printResults(res)
+	}
+	return nil
+}
+
+func cmdEval(ctx context.Context, c config.Config, args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf(`ztune eval "<стратегия>" [категория]`)
+	}
+	s, err := strategy.Parse(args[0])
+	if err != nil {
+		return err
+	}
+	env, err := loadEnv(c)
+	if err != nil {
+		return err
+	}
+	cat := catArg(args[1:], "youtube")
+	if !daemonUp(c) {
+		env.RefreshPins(ctx)
+	}
+	ev := env.Evaluate(ctx, cat, s, 1)
+	if ev.Invalid != "" {
+		return fmt.Errorf("стратегия не запускается: %s", ev.Invalid)
+	}
+	fmt.Printf("%s: %.2f\n", cat, ev.Score)
+	printResults(ev.Results)
+	return nil
+}
+
+func cmdTune(ctx context.Context, c config.Config, args []string) error {
+	fs := flag.NewFlagSet("tune", flag.ContinueOnError)
+	minutes := fs.Int("minutes", 0, "бюджет времени")
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		if strings.HasPrefix(args[i], "--minutes") || strings.HasPrefix(args[i], "-minutes") {
+			_ = fs.Parse(args[i:])
+			break
+		}
+		rest = append(rest, args[i])
+	}
+	if *minutes > 0 {
+		c.TuneBudget.Duration = time.Duration(*minutes) * time.Minute
+	}
+	cat := catArg(rest, "")
+	if daemonUp(c) {
+		return remoteTune(ctx, c, cat, *minutes)
+	}
+	env, err := loadEnv(c)
+	if err != nil {
+		return err
+	}
+	fmt.Println(tuneNow(ctx, env, c, cat, 0))
+	return nil
+}
+
+// tuneNow – подбор одной категории (или ночной по всем, если cat пустая).
+// minutes > 0 задаёт бюджет времени вместо c.TuneBudget.
+func tuneNow(ctx context.Context, env *tune.Env, c config.Config, cat string, minutes int) string {
+	budget := c.TuneBudget.Duration
+	if minutes > 0 {
+		budget = time.Duration(minutes) * time.Minute
+	}
+	if cat == "" {
+		return env.Night(ctx)
+	}
+	env.RefreshPins(ctx)
+	start := time.Now()
+	rep := env.TuneCategory(ctx, cat, time.Now().Add(budget), false)
+	env.State.Lock()
+	env.State.LastTune, env.State.Report = start, rep
+	env.State.Unlock()
+	if err := env.State.Save(); err != nil {
+		env.Log("error", "состояние: %v", err)
+	}
+	return rep
+}
+
+func cmdApply(ctx context.Context, c config.Config, args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf(`ztune apply <категория> "<стратегия>"`)
+	}
+	if daemonUp(c) {
+		return remoteApply(ctx, c, args[0], args[1])
+	}
+	env, err := loadEnv(c)
+	if err != nil {
+		return err
+	}
+	return env.Apply(ctx, args[0], args[1], "вручную")
+}
+
+func cmdRollback(ctx context.Context, c config.Config, args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("ztune rollback <категория>")
+	}
+	if daemonUp(c) {
+		return remoteRollback(ctx, c, args[0])
+	}
+	env, err := loadEnv(c)
+	if err != nil {
+		return err
+	}
+	return env.Rollback(ctx, args[0])
+}
+
+func cmdStatus(c config.Config) error {
+	st, err := tune.LoadState(c)
+	if err != nil {
+		return err
+	}
+	d := st.Snapshot()
+	for _, cat := range append(c.Categories, "discord-voice") {
+		h := d.Health[cat]
+		fmt.Printf("%-14s ok=%v score=%.2f checked=%s fallback=%v\n", cat, h.OK, h.Score, h.Checked.Format("02.01 15:04"), d.Fallback[cat])
+		if a := d.Active[cat]; a != "" {
+			fmt.Printf("  активна: %s\n", a)
+		}
+		fmt.Printf("  в рейтинге: %d\n", len(d.Board[cat]))
+	}
+	fmt.Printf("последний подбор: %s\n%s\n", d.LastTune.Format("02.01 15:04"), d.Report)
+	b, _ := json.Marshal(d.Versions)
+	fmt.Printf("версии: %s\n", b)
+	return nil
+}
+
+// cmdInit – первичная настройка на роутере: списки, блобы, zapret2, боевой конфиг по умолчанию.
+func cmdInit(ctx context.Context, c config.Config, cfgPath string) error {
+	if _, err := os.Stat(cfgPath); os.IsNotExist(err) {
+		if err := config.Save(cfgPath, c); err != nil {
+			return err
+		}
+		fmt.Println("записан конфиг по умолчанию:", cfgPath)
+	}
+	cl := update.NewClient(c)
+	st, err := tune.LoadState(c)
+	if err != nil {
+		return err
+	}
+	if n, err := cl.Lists(ctx, c); err != nil {
+		return fmt.Errorf("списки: %w", err)
+	} else {
+		fmt.Println("списки: изменено", n)
+	}
+	if n, err := cl.Blobs(ctx, c); err != nil {
+		fmt.Println("блобы: часть не скачалась:", err)
+	} else {
+		fmt.Println("блобы: изменено", n)
+	}
+	if c.ZapretDir != "" {
+		res, err := cl.Zapret2(ctx, c, st.Versions["zapret2"])
+		if err != nil {
+			return fmt.Errorf("zapret2: %w", err)
+		}
+		st.Versions["zapret2"] = res.To
+		fmt.Println("zapret2:", res.To)
+		// повторная установка не должна затирать то, что уже выбрал подбор
+		act := st.Snapshot().Active
+		pick := func(cat, seed string) string {
+			if s := act[cat]; s != "" {
+				return s
+			}
+			return strategy.SeedLine(seed)
+		}
+		p := engine.DefaultFixed()
+		p.YouTube = pick("youtube", "kdn-2026-11-yt")
+		p.Discord = pick("discord", "kdn-2026-11-dc")
+		p.Pinterest = pick("pinterest", "flowseal-general-tls")
+		p.Extra = map[string]string{}
+		for _, cat := range engine.ExtraTLS {
+			if slices.Contains(c.Categories, cat) {
+				p.Extra[cat] = pick(cat, "flowseal-general-tls")
+			}
+		}
+		args, err := engine.ProdArgs(c, p)
+		if err != nil {
+			return err
+		}
+		if err := engine.DryRun(c, args); err != nil {
+			return err
+		}
+		if _, err := engine.WriteProd(c, args); err != nil {
+			return err
+		}
+		fmt.Println("боевой конфиг записан (активные стратегии, где их нет – стартовые)")
+	}
+	return st.Save()
+}
+
+func cmdUpdate(ctx context.Context, c config.Config, args []string) error {
+	what := catArg(args, "all")
+	env, err := loadEnv(c)
+	if err != nil {
+		return err
+	}
+	runUpdates(ctx, env, nil, what)
+	return env.State.Save()
+}
+
+// runUpdates – обновления с проверкой и откатом. relay – чтобы обновить CF-домены.
+func runUpdates(ctx context.Context, env *tune.Env, relay *tgrelay.Relay, what string) {
+	c := env.Cfg
+	cl := update.NewClient(c)
+	all := what == "all"
+	needRestart := false
+	if all || what == "lists" {
+		if n, err := cl.Lists(ctx, c); err != nil {
+			env.Log("warn", "обновление списков: %v", err)
+		} else if n > 0 {
+			env.Log("info", "списки обновлены (%d файлов)", n)
+			needRestart = true
+		}
+	}
+	if all || what == "blobs" {
+		if n, err := cl.Blobs(ctx, c); err != nil {
+			env.Log("warn", "обновление блобов: %v", err)
+		} else if n > 0 {
+			env.Log("info", "блобы обновлены (%d файлов)", n)
+			needRestart = true
+		}
+	}
+	if (all || what == "zapret2") && c.ZapretDir != "" {
+		env.State.Lock()
+		cur := env.State.Versions["zapret2"]
+		env.State.Unlock()
+		res, err := cl.Zapret2(ctx, c, cur)
+		switch {
+		case err != nil:
+			env.Log("warn", "обновление zapret2: %v", err)
+		case res.Updated:
+			ok := engine.RestartProd() == nil
+			if ok {
+				for _, cat := range c.Categories {
+					if s, _ := env.CheckProd(ctx, cat); s < 0.75 {
+						ok = false
+					}
+				}
+			}
+			if !ok {
+				rbErr := res.Rollback()
+				_ = engine.RestartProd()
+				env.Log("error", "zapret2 %s сломал обход, вернул %s (%v)", res.To, res.From, rbErr)
+			} else {
+				env.State.Lock()
+				env.State.Versions["zapret2"] = res.To
+				env.State.Unlock()
+				env.Log("info", "zapret2 обновлён: %s → %s", res.From, res.To)
+				needRestart = false
+			}
+		}
+	}
+	if needRestart && env.Prod != nil {
+		if err := engine.RestartProd(); err != nil {
+			env.Log("error", "перезапуск после обновления: %v", err)
+		}
+	}
+	if relay != nil && (all || what == "cf") {
+		relay.SetCF(cl.CFDomains(ctx))
+	}
+	if all || what == "self" {
+		exe, _ := os.Executable()
+		if v, updated, err := cl.Self(ctx, c, version, exe); err != nil {
+			env.Log("warn", "самообновление: %v", err)
+		} else if updated {
+			env.Log("info", "ztune обновлён до %s, перезапускаюсь", v)
+			_ = env.State.Save()
+			os.Exit(0) // procd поднимет новый бинарник
+		}
+	}
+}
+
+// nextAt – ближайшее время "ЧЧ:ММ" по местному времени.
+func nextAt(hhmm string, now time.Time) time.Time {
+	var h, m int
+	if _, err := fmt.Sscanf(hhmm, "%d:%d", &h, &m); err != nil {
+		h, m = 4, 0
+	}
+	t := time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, now.Location())
+	if !t.After(now) {
+		t = t.Add(24 * time.Hour)
+	}
+	return t
+}
+
+func daemon(ctx context.Context, c config.Config, cfgPath string) error {
+	env, err := loadEnv(c)
+	if err != nil {
+		return err
+	}
+	env.Log("info", "ztune %s запущен", version)
+
+	var relay *tgrelay.Relay
+	if c.TGRelay {
+		relay = tgrelay.New(c.TGRelayListen, netx.New(netx.Options{DNSServer: c.DNSServer}), func(s string) { env.Log("info", "%s", s) })
+		relay.SetCF(update.NewClient(c).CFDomains(ctx))
+		go func() {
+			if err := relay.Serve(ctx); err != nil {
+				env.Log("error", "telegram-ws: %v", err)
+			}
+		}()
+	}
+
+	busy := &atomic.Bool{}
+	busyWhat := &atomic.Value{}
+	busyWhat.Store("")
+	srv := &admin.Server{Cfg: c, Env: env, Relay: relay, Version: version, Started: time.Now(), Busy: busy, BusyWhat: busyWhat,
+		Act: admin.Actions{
+			Tune:     func(cat string, min int) { tuneNow(ctx, env, c, cat, min) },
+			Check:    func() { env.Watch(ctx) },
+			Update:   func() { runUpdates(ctx, env, relay, "all") },
+			Apply:    func(ctx context.Context, cat, s string) error { return env.Apply(ctx, cat, s, "из админки") },
+			Rollback: env.Rollback,
+		}}
+	if c.AdminListen != "" {
+		hs := &http.Server{Addr: c.AdminListen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			if err := hs.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				env.Log("error", "админка: %v", err)
+			}
+		}()
+		go func() { <-ctx.Done(); _ = hs.Close() }()
+	}
+
+	// фоновые операции не должны идти одновременно с действиями из админки
+	runExclusive := func(what string, f func()) {
+		if !busy.CompareAndSwap(false, true) {
+			return
+		}
+		busyWhat.Store(what)
+		defer busy.Store(false)
+		f()
+	}
+
+	watch := time.NewTicker(c.WatchEvery.Duration)
+	defer watch.Stop()
+	nextTune := nextAt(c.TuneAt, time.Now())
+	nextUpdate := time.Now().Add(3 * time.Minute)
+	nextCF := time.Now().Add(20 * time.Second) // первая проверка подмен вскоре после старта
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	env.Log("info", "следующий подбор: %s", nextTune.Format("02.01 15:04"))
+	for {
+		select {
+		case <-ctx.Done():
+			_ = env.State.Save()
+			return nil
+		case <-watch.C:
+			runExclusive("проверка", func() { env.Watch(ctx) })
+		case now := <-tick.C:
+			if now.After(nextTune) {
+				nextTune = nextAt(c.TuneAt, now.Add(time.Minute))
+				runExclusive("подбор", func() { env.Night(ctx) })
+			}
+			if now.After(nextUpdate) {
+				nextUpdate = now.Add(c.UpdateEvery.Duration)
+				runExclusive("обновление", func() { runUpdates(ctx, env, relay, "all") })
+			}
+			if now.After(nextCF) {
+				nextCF = now.Add(6 * time.Hour)
+				if relay != nil {
+					go relay.SetCF(update.NewClient(c).CFDomains(ctx))
+				}
+				runExclusive("подмена адресов", func() { env.RefreshPins(ctx) })
+			}
+		}
+	}
+}
+
+// cmdTGSelftest поднимает ретранслятор и делает через него настоящее рукопожатие с DC.
+// На роутере исходящие соединения ретранслятора идут через боевой обход.
+// На ПК их ловит тестовый winws2 со стратегией для Discord (диапазон портов тестера).
+func cmdTGSelftest(ctx context.Context, c config.Config, args []string) error {
+	listen := "127.0.0.1:18444"
+	d := netx.New(netx.Options{DNSServer: c.DNSServer})
+	if runtime.GOOS == "windows" && c.WinBindIface != "" {
+		ip, err := netx.FirstIPv4(c.WinBindIface)
+		if err != nil {
+			return err
+		}
+		d = netx.New(netx.Options{BindIP: ip, PortLo: c.WinPortLo, PortHi: c.WinPortHi, DNSServer: "https://1.1.1.1/dns-query"})
+		if c.WinwsPath != "" {
+			line := strategy.SeedLine("kdn-2026-11-dc")
+			if len(args) > 0 {
+				line = args[0]
+			}
+			t, err := engine.StartTestWindows(c, strategy.MustParse(line))
+			if err != nil {
+				return err
+			}
+			defer t.Stop()
+			fmt.Println("тестовый winws2 со стратегией:", line)
+		}
+	}
+	r := tgrelay.New(listen, d, func(s string) { fmt.Println("  relay:", s) })
+	r.SetCF(update.NewClient(c).CFDomains(ctx))
+	rctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() { _ = r.Serve(rctx) }()
+	time.Sleep(300 * time.Millisecond)
+	p := probe.NewProber(netx.New(netx.Options{}))
+	for _, dc := range selftestDCs(args) {
+		start := time.Now()
+		res := p.Run(ctx, probe.Target{Name: fmt.Sprintf("DC%d", dc), Kind: probe.KindMTProto,
+			Endpoints: []string{fmt.Sprintf("%d:%s", dc, listen)}, Timeout: 40 * time.Second})
+		st := r.Stats()
+		fmt.Printf("DC%d: ok=%v %s %s (ws=%d cf=%d pool=%d direct=%d)\n", dc, res.OK, res.Err, time.Since(start).Round(time.Millisecond), st.WS, st.CF, st.Pooled, st.Direct)
+	}
+	return nil
+}
+
+// cmdGenCheck сверяет генератор с настоящим парсером движка: всё, что он выдаёт, должно запускаться.
+func cmdGenCheck(c config.Config, args []string) error {
+	n := 200
+	if len(args) > 0 {
+		fmt.Sscanf(args[0], "%d", &n)
+	}
+	dry := func(s strategy.Strategy) error {
+		if runtime.GOOS == "windows" {
+			return engine.DryRunWindows(c, s)
+		}
+		a := append([]string{fmt.Sprintf("--qnum=%d", c.QueueTest)}, engine.TestArgs(c, filepath.Join(c.ZapretDir, "lua"), s)...)
+		return engine.DryRun(c, a)
+	}
+	bad := 0
+	for _, sd := range strategy.Seeds {
+		if err := dry(strategy.MustParse(sd.Line)); err != nil {
+			if strings.Contains(err.Error(), "elevation") {
+				return fmt.Errorf("winws2 нужны права администратора, запусти из PowerShell от администратора")
+			}
+			bad++
+			fmt.Printf("СТАРТОВАЯ %s: %v\n", sd.Source, err)
+		}
+	}
+	r := rand.New(rand.NewSource(time.Now().UnixNano()))
+	seeds := strategy.SeedStrategies()
+	tested, skipped := 0, 0
+	for i := 0; i < n; i++ {
+		var s strategy.Strategy
+		switch i % 3 {
+		case 0:
+			s = strategy.Random(r)
+		case 1:
+			s = strategy.Mutate(r, seeds[r.Intn(len(seeds))])
+		default:
+			s = strategy.Crossover(r, seeds[r.Intn(len(seeds))], seeds[r.Intn(len(seeds))])
+		}
+		if strategy.Validate(s) != nil || len(engine.MissingBlobs(c, s)) > 0 {
+			skipped++
+			continue
+		}
+		tested++
+		if err := dry(s); err != nil {
+			bad++
+			fmt.Printf("ПЛОХАЯ: %s\n  %v\n", s, err)
+		}
+	}
+	fmt.Printf("стартовых %d, сгенерировано %d (отсеяно валидатором %d), отвергнуто движком %d\n", len(strategy.Seeds), tested, skipped, bad)
+	if bad > 0 {
+		return fmt.Errorf("движок отверг %d стратегий", bad)
+	}
+	return nil
+}
+
+// selftestDCs – DC из аргументов ("1 2 3 4 5" или "all"), по умолчанию 2 и 4.
+func selftestDCs(args []string) []int {
+	var out []int
+	for _, a := range args {
+		if a == "all" {
+			return []int{1, 2, 3, 4, 5}
+		}
+		var n int
+		if _, err := fmt.Sscan(a, &n); err == nil && n >= 1 && n <= 5 {
+			out = append(out, n)
+		}
+	}
+	if len(out) == 0 {
+		return []int{2, 4}
+	}
+	return out
+}
