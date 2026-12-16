@@ -173,6 +173,17 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}
+	// в config.json мог остаться список проверок от старой версии: новые проверки по умолчанию
+	// (например, QUIC) дописываем по имени, свои и изменённые не трогаем
+	have := map[string]bool{}
+	for _, t := range c.Targets {
+		have[t.Name] = true
+	}
+	for _, t := range probe.DefaultTargets() {
+		if !have[t.Name] {
+			c.Targets = append(c.Targets, t)
+		}
+	}
 	return c, nil
 }
 
