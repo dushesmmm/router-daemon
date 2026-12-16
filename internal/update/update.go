@@ -459,8 +459,8 @@ func Newer(tag string, published time.Time, version string) bool {
 	if !ok {
 		return false
 	}
-	// метка сборки "2026.12.16-2046" сама похожа на semver, поэтому проверяется первой
-	if built, err := time.ParseInLocation("2006.01.02-1504", version, time.Local); err == nil {
+	// метка сборки "2026.12.16-2046" (UTC, build.ps1) сама похожа на semver, поэтому проверяется первой
+	if built, err := time.Parse("2006.01.02-1504", version); err == nil {
 		return published.After(built)
 	}
 	if lv, ok := semver(version); ok {

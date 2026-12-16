@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 if (Test-Path "C:\Program Files\Go\bin") { $env:Path = "C:\Program Files\Go\bin;$env:Path" }
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
-$ver = Get-Date -Format "yyyy.MM.dd-HHmm"
+$ver = (Get-Date).ToUniversalTime().ToString("yyyy.MM.dd-HHmm") # UTC: с ним сравнивается дата релиза
 $ld = "-s -w -X main.version=$ver"
 New-Item -ItemType Directory -Force dist | Out-Null
 

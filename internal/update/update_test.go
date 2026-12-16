@@ -32,7 +32,7 @@ func TestCheckSHA(t *testing.T) {
 }
 
 func TestNewer(t *testing.T) {
-	pub := time.Date(2026, 12, 17, 10, 0, 0, 0, time.Local)
+	pub := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 	cases := []struct {
 		tag, ver string
 		want     bool
