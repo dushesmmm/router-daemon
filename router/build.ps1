@@ -1,4 +1,4 @@
-# Сборка ztune под роутер (linux/<arch>) и под ПК (windows/amd64).
+﻿# Сборка ztune под роутер (linux/<arch>) и под ПК (windows/amd64).
 # Запуск из корня проекта:
 #   powershell -File router\build.ps1              – под arm64 (Cudy WR3000S, Xiaomi AX3000T, большинство MT7981/MT7986)
 #   powershell -File router\build.ps1 -Arch mipsle – MT7621 и прочие mipsel

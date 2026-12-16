@@ -14,10 +14,18 @@
 3. Агент сначала спросит про роутер, провайдера и что не работает, проверит, подходит ли железо,
    и проведёт по шагам. Инструкция для него – в [AGENTS.md](AGENTS.md).
 
-Нужен роутер с OpenWrt 24.10 или новее и хотя бы 128 МБ ОЗУ (256 МБ, если нужен VPN). Проверено на
+Роутера нет – агент предложит режим ПК: подберёт стратегии YouTube и Discord прямо на твоём компьютере
+с Windows и соберёт готовый батник для [Flowseal](https://github.com/Flowseal/zapret-discord-youtube).
+Руками это одна команда:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\make-bat.ps1 -Flowseal "C:\zapret-discord-youtube"
+```
+
+Для роутера нужен OpenWrt 24.10 или новее и хотя бы 128 МБ ОЗУ (256 МБ, если нужен VPN). Проверено на
 **Cudy WR3000S v1** (есть в DNS). Если твой роутер не подходит, агент так и скажет.
 
-Руками, если OpenWrt уже стоит и есть SSH под root (Windows, нужен Go):
+Роутер руками, если OpenWrt уже стоит и есть SSH под root (Windows, нужен Go):
 
 ```powershell
 powershell -File router\deploy.ps1 -Router 192.168.1.1

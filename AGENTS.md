@@ -18,14 +18,21 @@
 - Telegram через WebSocket: прозрачный ретранслятор, как Flowseal/tg-ws-proxy, без настройки клиентов;
 - веб-админка на `http://<роутер>:8099`;
 - по желанию `router/vpn.sh`: отдельный Wi-Fi, где заблокированное по IP (Spotify, ChatGPT, сайты
-  из реестра) идёт через свой VPN (VLESS + Reality), а остальное напрямую.
+  из реестра) идёт через свой VPN (VLESS + Reality), а остальное напрямую;
+- режим без роутера: подбирает стратегии YouTube и Discord прямо на ПК с Windows и собирает
+  батник для Flowseal zapret-discord-youtube (`windows/make-bat.ps1`).
 
 ## Установка для нового человека
 
 ### Шаг 1. Сначала вопросы, потом действия
 
-Пока не получил ответы, ничего не ставь и не прошивай. Задай вопросы одним сообщением, нумерованным
-списком, простыми словами:
+Пока не получил ответы, ничего не ставь и не прошивай. Первым делом спроси одно:
+
+> Ставим на роутер (обход для всех устройств дома, нужен роутер с OpenWrt) или только на этот компьютер
+> (батник для Windows под YouTube и Discord, ничего покупать и прошивать не надо)?
+
+Если «только компьютер» – переходи к разделу «Режим ПК: батник» ниже. Если «роутер» – задай остальные
+вопросы одним сообщением, нумерованным списком, простыми словами:
 
 1. Какой у тебя роутер? Модель и ревизия с наклейки снизу (например, «Cudy WR3000S v1»). Наклейку
    целиком не фоткай и не присылай: там пароль Wi-Fi.
@@ -59,7 +66,7 @@
 Не подходят: Keenetic, TP-Link/ASUS/Xiaomi на заводской прошивке без поддержки OpenWrt, роутеры
 провайдера, всё с 64 МБ ОЗУ или 8–16 МБ флеша. Сюда же – если человек не хочет прошивать.
 
-Если роутер не подходит или его нет, рекомендуй тот же, на котором это собрано и проверено:
+Если роутер не подходит или его нет, предложи пока режим ПК (батник) и рекомендуй тот же роутер, на котором это собрано и проверено:
 **Cudy WR3000S v1** (Wi-Fi 6 AX3000, MT7981B, 256 МБ ОЗУ, 128 МБ NAND). Продаётся в DNS
 (https://www.dns-shop.ru/search/?q=Cudy%20WR3000S). Перед покупкой пусть сверит ревизию на коробке:
 нужна v1. Скажи прямо, что на его железе будет хуже или не будет вовсе, и почему (по требованиям выше).
@@ -124,6 +131,49 @@ ssh root@<роутер> "sh /etc/ztune/vpn.sh up"
 по умолчанию `default_radio0` – обычно 2,4 ГГц), `EXTRA="домен домен"` (свои домены через VPN).
 Убрать: `vpn.sh down`.
 
+## Режим ПК: батник
+
+Для тех, у кого нет подходящего роутера или кому нужен обход только на одном компьютере.
+Работает только на Windows: Flowseal и WinDivert есть только под неё.
+
+Спроси:
+
+1. Стоит ли уже Flowseal zapret-discord-youtube? В какой папке? Какая версия (нужна 2.x, на winws2)?
+2. Работает ли сейчас какой-нибудь zapret, GoodbyeDPI или похожее? Перед подбором их надо закрыть.
+3. Сколько времени не жалко на подбор: по умолчанию 15 минут на YouTube и 15 на Discord. Чем дольше,
+   тем надёжнее результат.
+
+Если Flowseal нет: скачай последний релиз с https://github.com/Flowseal/zapret-discord-youtube/releases
+(архив) и распакуй в папку без кириллицы и пробелов, например `C:\zapret-discord-youtube`. Проверено
+на 2.0.0. Шаблон батника рассчитан на её `service.bat` (`status_zapret`, `load_game_filter`,
+`load_youtube_ws`, `load_user_lists`) и `lualobs.lua`. Если в новой версии этих меток нет, скажи
+человеку и сверь шаблон `internal/winbat/template.bat` с её `general.bat`.
+
+Дальше одна команда (нужен Go: `winget install GoLang.Go`, скрипт соберёт ztune сам):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\make-bat.ps1 -Flowseal "C:\zapret-discord-youtube" -Minutes 15
+```
+
+Предупреди человека, что выскочит окно UAC и в нём надо нажать «Да»: winws2 без прав администратора
+не работает. Скрипт сам:
+
+- проверит папку Flowseal и что zapret не запущен;
+- выберет физический адаптер (проверки идут мимо VPN, выключать его не нужно);
+- соберёт ztune и положит в `utils\ztune\` вместе с config.json;
+- прогонит пробы без обхода, подберёт стратегии и соберёт `general (ZTUNE).bat` в папке Flowseal.
+
+Журнал – в `utils\ztune\make-bat.log`, он же печатается в конце. Если оценка ниже 0.90, запусти ещё раз
+с бо́льшим `-Minutes`: рейтинг копится в `utils\ztune\state`, каждый прогон его улучшает. Перед подбором
+ztune перепроверяет прошлых лидеров.
+
+Человеку остаётся запустить `general (ZTUNE).bat`, или поставить его службой через `service.bat`,
+как обычный батник Flowseal. Батник при старте сам подменяет адреса превью YouTube, которые режутся
+по IP (блок `# ztune-pins` в hosts). Отвалилось через неделю – снова make-bat.
+
+Собрать батник заново из готового рейтинга без подбора:
+`utils\ztune\ztune.exe -c utils\ztune\config.json bat`.
+
 ### Обновление
 
 Сам себя ztune из этого репозитория не обновляет: `self_repo` пустой, релизов с бинарниками нет.
@@ -153,9 +203,10 @@ zapret2, блобы и списки роутер обновляет сам ка�
 | `internal/pins` | подмена адресов ytimg, которые режутся по IP |
 | `internal/admin` | HTTP API и страница `index.html` (встроена через embed, без внешних CDN) |
 | `internal/notify` | уведомления в Telegram-бота (необязательно) |
+| `internal/winbat` | батник для Flowseal из лучших стратегий (`ztune bat`), шаблон `template.bat` – general.bat Flowseal 2.0.0 |
 | `cmd/ztune` | CLI и демон |
 | `router/` | install.sh, vpn.sh, init-скрипты procd, build.ps1, deploy.ps1 |
-| `windows/` | батник для ПК на базе Flowseal general.bat и конфиг ztune для него |
+| `windows/` | `make-bat.ps1` – режим ПК: подбор на Windows и сборка батника |
 
 ## Как разделён тест и бой на роутере
 
@@ -242,7 +293,7 @@ powershell -File router\build.ps1
 ```
 
 На ПК можно гонять пробы и оценку стратегий (нужны права администратора для winws2 и путь к winws2/lua в конфиге,
-пример – `windows/ztune-config.json`):
+такой конфиг пишет `windows/make-bat.ps1` в `utils\ztune\config.json` папки Flowseal):
 
 ```powershell
 .\dist\ztune.exe -c <config.json> probe
@@ -250,12 +301,13 @@ powershell -File router\build.ps1
 .\dist\ztune.exe -c <config.json> tg-selftest
 ```
 
-## Батник для ПК (без роутера)
+## Как устроен батник
 
-`windows/general (ZTUNE).bat` – копия general.bat Flowseal 2.0.0 с подобранными у автора стратегиями
-(YouTube: multisplit pos=1,midsld seqovl=5 tls_google tcp_ts_up; Discord и общий список: seqovl=568 tls_4pda).
-Кладётся в папку Flowseal рядом с его general.bat, ztune – в `utils\ztune\{ztune.exe,config.json}`.
-Перед стартом вызывает `utils\ztune\ztune.exe pins --hosts` (блок `# ztune-pins` в hosts).
+`ztune bat` берёт из рейтинга лучшую стратегию YouTube и Discord: запускается, прогнана не меньше
+`confirm_rounds` раз, все блобы есть в `bin\` Flowseal. Блобы в батнике подключает `lua\blobs.lua`
+Flowseal, имена совпадают с `engine.FlowsealBlobs`. Стратегия YouTube идёт в профиль Youtube,
+Discord – в Discord Media, Domain TLS и IP TLS. QUIC, голос Discord и игровой фильтр остаются как у Flowseal.
+Перед стартом батник вызывает `utils\ztune\ztune.exe pins --hosts`.
 
 ## Что не сделано
 

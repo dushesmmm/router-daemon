@@ -49,6 +49,8 @@ const usage = `ztune – обход DPI с автоподбором страте
   ztune pins [--hosts]                 найти домены, которые режутся по IP, и подменить адрес
                                        (--hosts: записать подмены в hosts Windows, нужны права админа)
   ztune trace <url> [N]                время по шагам запроса через боевой путь
+  ztune bat [--out файл]               собрать батник для Flowseal (ПК) из лучших подобранных стратегий
+                                       YouTube и Discord (сначала ztune tune youtube / discord)
   ztune gencheck [N]                   прогнать стартовые и N сгенерированных стратегий через --dry-run движка
   ztune version
 
@@ -110,6 +112,8 @@ func main() {
 		err = cmdTrace(ctx, c, args[1:])
 	case "gencheck":
 		err = cmdGenCheck(c, args[1:])
+	case "bat":
+		err = cmdBat(c, args[1:])
 	default:
 		fmt.Println(usage)
 		os.Exit(2)
