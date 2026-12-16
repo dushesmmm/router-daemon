@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -230,7 +231,7 @@ func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
 }
 
 // редактировать можно только пользовательские списки
-var userLists = map[string]bool{"youtube-user.txt": true, "discord-user.txt": true, "pinterest-user.txt": true, "general-user.txt": true, "instagram-user.txt": true, "whatsapp-user.txt": true}
+var userLists = map[string]bool{"youtube-user.txt": true, "discord-user.txt": true, "pinterest-user.txt": true, "general-user.txt": true, "instagram-user.txt": true, "whatsapp-user.txt": true, "steam-user.txt": true}
 
 func (s *Server) getList(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
@@ -290,7 +291,12 @@ type settings struct {
 	AdminToken      string `json:"admin_token,omitempty"`
 	HasNotifyToken  bool   `json:"has_notify_token"`
 	HasAdminToken   bool   `json:"has_admin_token"`
+	// Categories - что обходить; YouTube и Discord включены всегда
+	Categories []string `json:"categories"`
 }
+
+// optionalCats - сервисы, которые можно выключить (порядок как в админке).
+var optionalCats = []string{"pinterest", "instagram", "whatsapp", "steam"}
 
 func (s *Server) loadCfg() (config.Config, error) {
 	if s.CfgPath == "" {
@@ -307,7 +313,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, settings{TuneAt: c.TuneAt, TuneBudget: c.TuneBudget.String(), Candidates: c.Candidates,
 		TGRelay: c.TGRelay, NoTCPTimestamps: c.NoTCPTimestamps, NotifyChat: c.NotifyChat,
-		HasNotifyToken: c.NotifyToken != "", HasAdminToken: c.AdminToken != ""})
+		HasNotifyToken: c.NotifyToken != "", HasAdminToken: c.AdminToken != "", Categories: c.Categories})
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
@@ -339,6 +345,15 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.TuneAt, c.TuneBudget, c.Candidates = in.TuneAt, config.Duration{Duration: b}, in.Candidates
+	if in.Categories != nil {
+		cats := []string{"youtube", "discord"}
+		for _, cat := range optionalCats {
+			if slices.Contains(in.Categories, cat) {
+				cats = append(cats, cat)
+			}
+		}
+		c.Categories = cats
+	}
 	c.TGRelay, c.NoTCPTimestamps, c.NotifyChat = in.TGRelay, in.NoTCPTimestamps, strings.TrimSpace(in.NotifyChat)
 	for _, f := range []struct {
 		in  string

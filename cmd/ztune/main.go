@@ -55,7 +55,7 @@ const usage = `ztune – обход DPI с автоподбором страте
   ztune gencheck [N]                   прогнать стартовые и N сгенерированных стратегий через --dry-run движка
   ztune version
 
-Категории: youtube, discord, pinterest, instagram, whatsapp. Конфиг: -c /etc/ztune/config.json`
+Категории: youtube, discord, pinterest, instagram, whatsapp, steam. Конфиг: -c /etc/ztune/config.json`
 
 func main() {
 	cfgPath := defaultConfigPath()

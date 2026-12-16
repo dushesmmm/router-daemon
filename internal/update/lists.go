@@ -40,10 +40,16 @@ var WhatsAppDomains = []string{
 	"whatsapp.com", "whatsapp.net", "wa.me",
 }
 
+// SteamDomains - мастерская Steam: гайды, моды, превью (сами игры качаются с CDN, их не режут).
+var SteamDomains = []string{
+	"steamusercontent.com",
+}
+
 // ExtraLists – списки дополнительных категорий (engine.ExtraTLS): категория → домены.
 var ExtraLists = map[string][]string{
 	"instagram": InstagramDomains,
 	"whatsapp":  WhatsAppDomains,
+	"steam":     SteamDomains,
 }
 
 // GeneralDomains – прочее, что идёт со стратегией Discord. Сюда же WebSocket Telegram.

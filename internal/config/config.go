@@ -128,7 +128,7 @@ func Default() Config {
 		Rounds:          1,
 		ConfirmRounds:   3,
 		BoardSize:       30,
-		Categories:      []string{"youtube", "discord", "pinterest", "instagram", "whatsapp"},
+		Categories:      []string{"youtube", "discord", "pinterest", "instagram", "whatsapp", "steam"},
 		Targets:         probe.DefaultTargets(),
 
 		WatchEvery:    Duration{2 * time.Minute},

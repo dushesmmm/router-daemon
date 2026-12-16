@@ -56,7 +56,7 @@ type Profiles struct {
 }
 
 // ExtraTLS – дополнительные категории: TCP 443, TLS, список доменов <категория>.txt.
-var ExtraTLS = []string{"instagram", "whatsapp"}
+var ExtraTLS = []string{"instagram", "whatsapp", "steam"}
 
 // DefaultFixed – QUIC и голос Discord по Flowseal/рабочему конфигу 2026-11.
 func DefaultFixed() Profiles {

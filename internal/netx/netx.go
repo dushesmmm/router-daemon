@@ -31,6 +31,7 @@ type Dialer struct {
 	o        Options
 	resolver *net.Resolver
 	doh      *doh
+	via      map[string]*doh // DoH-серверы для LookupVia
 	mu       sync.Mutex
 	rnd      *rand.Rand
 }

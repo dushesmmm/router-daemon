@@ -162,6 +162,9 @@ textarea{min-height:200px;font:14px/1.5 var(--mono)}
       <label class="check"><input type="checkbox" id="s_no_ts"><span>Подбирать и для компьютеров с Windows (без TCP timestamps).
         Выключать, только если дома нет Windows.</span></label>
       <label class="check"><input type="checkbox" id="s_tg"><span>Telegram через WebSocket</span></label>
+      <h3>Что обходить</h3>
+      <p class="small">YouTube и Discord включены всегда. Выключенный сервис не подбирается ночью и не проверяется сторожем.</p>
+      <div id="s_cats"></div>
     </div>
     <div class="panel">
       <h3>Уведомления в Telegram</h3>
@@ -184,12 +187,13 @@ textarea{min-height:200px;font:14px/1.5 var(--mono)}
 <div id="toast" role="status"></div>
 <script>
 {
-const NAMES = { youtube: "YouTube", discord: "Discord", pinterest: "Pinterest", instagram: "Instagram", whatsapp: "WhatsApp", "discord-voice": "Голос Discord", quic: "QUIC YouTube" };
+const NAMES = { youtube: "YouTube", discord: "Discord", pinterest: "Pinterest", instagram: "Instagram", whatsapp: "WhatsApp", steam: "Steam", "discord-voice": "Голос Discord", quic: "QUIC YouTube" };
 const DESC = { youtube: "сайт, плеер, превью, видео с кэша провайдера", discord: "сайт, API, gateway, CDN",
-  pinterest: "сайт и картинки", instagram: "сайт и CDN", whatsapp: "сайт и web-версия",
+  pinterest: "сайт и картинки", instagram: "сайт и CDN", whatsapp: "сайт и web-версия", steam: "мастерская: гайды, моды, превью",
   "discord-voice": "голосовой сервер по UDP", quic: "HTTP/3; при отказе браузеры сами уходят на TCP" };
+const OPTIONAL = ["pinterest", "instagram", "whatsapp", "steam"];
 const PAGES = ["overview", "rating", "vpn", "telegram", "lists", "settings", "log"];
-const LISTS = ["general-user.txt", "youtube-user.txt", "discord-user.txt", "pinterest-user.txt", "instagram-user.txt", "whatsapp-user.txt"];
+const LISTS = ["general-user.txt", "youtube-user.txt", "discord-user.txt", "pinterest-user.txt", "instagram-user.txt", "whatsapp-user.txt", "steam-user.txt"];
 let state = null, cat = "youtube", list = LISTS[0], settingsLoaded = false;
 const $ = id => document.getElementById(id);
 
@@ -390,13 +394,15 @@ async function loadSettings() {
     $("s_no_ts").checked = x.no_tcp_timestamps; $("s_tg").checked = x.tg_relay; $("s_notify_chat").value = x.notify_chat || "";
     $("s_notify_token").placeholder = x.has_notify_token ? "задан, пусто - не менять" : "не задан";
     $("s_admin_token").placeholder = x.has_admin_token ? "задан" : "не задан";
+    $("s_cats").innerHTML = OPTIONAL.map(c => `<label class="check"><input type="checkbox" data-cat="${c}" ${(x.categories || []).includes(c) ? "checked" : ""}><span>${NAMES[c]}: ${DESC[c]}</span></label>`).join("");
     settingsLoaded = true;
   } catch (e) { toast(e.message); }
 }
 window.saveSettings = async () => {
   const body = { tune_at: $("s_tune_at").value.trim(), tune_budget: $("s_tune_budget").value.trim(), candidates: +$("s_candidates").value,
     no_tcp_timestamps: $("s_no_ts").checked, tg_relay: $("s_tg").checked, notify_chat: $("s_notify_chat").value,
-    notify_token: $("s_notify_token").value, admin_token: $("s_admin_token").value };
+    notify_token: $("s_notify_token").value, admin_token: $("s_admin_token").value,
+    categories: [...document.querySelectorAll("#s_cats input:checked")].map(i => i.dataset.cat) };
   try {
     const r = await api("PUT", "/api/settings", body);
     toast(r.ok);

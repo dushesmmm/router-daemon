@@ -63,7 +63,8 @@ func (e *Env) RefreshPins(ctx context.Context) {
 		p = e.Prod
 	}
 	prev := e.State.Snapshot().Pins
-	got, res := pins.Check(ctx, p.D, pins.Default, prev)
+	// группы выключенных категорий не проверяем, их записи в dnsmasq снимутся ниже
+	got, res := pins.Check(ctx, p.D, pins.For(e.Cfg.Categories), prev)
 	netx.SetPins(got)
 	e.State.mu.Lock()
 	old := e.State.Pins

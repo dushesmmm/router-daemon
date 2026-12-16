@@ -106,6 +106,9 @@ func DefaultTargets() []Target {
 		{Name: "wa-cdn", Category: "whatsapp", Kind: KindPageAsset, URL: "https://www.whatsapp.com/", Weight: 2, Light: true,
 			Asset: `https:(?:\\?/){2}(?:static|scontent)[a-z0-9.-]*\.whatsapp\.net(?:\\?/)[A-Za-z0-9_./\\%?=&;-]+`},
 		{Name: "wa-web", Category: "whatsapp", Kind: KindGet, URL: "https://web.whatsapp.com/"},
+		// мастерская Steam: страница сообщества открывается и так, режутся картинки и файлы на steamusercontent
+		{Name: "st-ugc", Category: "steam", Kind: KindPageAsset, URL: "https://steamcommunity.com/app/570/workshop/", MinBytes: 32 << 10, Weight: 2, Light: true,
+			Asset: `https:(?:\\?/){2}images\.steamusercontent\.com(?:\\?/)ugc(?:[A-Za-z0-9_.%?=&;-]|\\?/)*(?:[A-Za-z0-9]|\\?/)`},
 	}
 }
 

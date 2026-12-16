@@ -13,6 +13,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,14 @@ type Group struct {
 	// Domain – подменять весь домен со всеми поддоменами (dnsmasq address=/Domain/ip).
 	// Для CDN с тысячами имён вроде scontent-hel3-1.cdninstagram.com.
 	Domain string
+	// Category - категория обхода, без которой группа не нужна ("" - всегда).
+	Category string
+	// DonorDNS - DoH-сервер (JSON, адрес - IP), через который резолвить доноров. Нужен,
+	// когда DNS провайдера отдаёт только порезанные узлы CDN, а другой резолвер рабочие.
+	DonorDNS string
+	// Codes - какие ещё коды ответа, кроме 2xx-3xx, значат «донор отдаёт этот домен».
+	// Akamai на корень настроенного домена отвечает 404, на чужой 400.
+	Codes []int
 }
 
 // Default – известные группы.
@@ -40,11 +49,36 @@ var Default = []Group{
 	{
 		// CDN Instagram режется по IP (декабрь 2026), а фронтенд www.instagram.com
 		// отдаёт и static-, и scontent-ресурсы по Host
-		Hosts:  []string{"scontent.cdninstagram.com", "static.cdninstagram.com"}, // первый отвечает 204 на "/"
-		Donors: []string{"www.instagram.com", "i.instagram.com"},
-		Path:   "/",
-		Domain: "cdninstagram.com",
+		Hosts:    []string{"scontent.cdninstagram.com", "static.cdninstagram.com"}, // первый отвечает 204 на "/"
+		Donors:   []string{"www.instagram.com", "i.instagram.com"},
+		Path:     "/",
+		Domain:   "cdninstagram.com",
+		Category: "instagram",
 	},
+	{
+		// Мастерская Steam (гайды, моды, превью) лежит на Akamai. DNS провайдера отдаёт узлы
+		// 213.155.157.x, они режутся по IP (декабрь 2026). Cloudflare DNS получает от Akamai
+		// другие узлы (184.51.252.x), те отдают оба домена. SNI режется отдельно, его пробивает
+		// стратегия категории steam.
+		Hosts:    []string{"cdn.steamusercontent.com", "images.steamusercontent.com"},
+		Donors:   []string{"cdn.steamusercontent.com", "images.steamusercontent.com"},
+		Path:     "/",
+		Domain:   "steamusercontent.com",
+		Category: "steam",
+		DonorDNS: "https://1.1.1.1/dns-query",
+		Codes:    []int{404},
+	},
+}
+
+// For - группы, нужные при включённых категориях.
+func For(cats []string) []Group {
+	var out []Group
+	for _, g := range Default {
+		if g.Category == "" || slices.Contains(cats, g.Category) {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // Result – итог проверки одного домена.
@@ -64,7 +98,7 @@ func Check(ctx context.Context, d *netx.Dialer, groups []Group, prev map[string]
 		var donorIP string
 		for _, h := range g.Hosts {
 			if ip := prev[h]; ip != "" && donorIP == "" {
-				if reachable(ctx, d, ip, "www.google.com", "/generate_204") && serves(ctx, d, ip, h, g.Path) {
+				if reachable(ctx, d, ip, "www.google.com", "/generate_204") && serves(ctx, d, ip, h, g) {
 					donorIP = ip
 				}
 				break
@@ -170,13 +204,19 @@ func findDonor(ctx context.Context, d *netx.Dialer, g Group, host string) string
 		host = g.Hosts[0] // для домена целиком проверяем по первому хосту группы
 	}
 	for _, dn := range g.Donors {
-		ips, err := lookupRaw(ctx, d, dn)
+		var ips []string
+		var err error
+		if g.DonorDNS != "" {
+			ips, err = d.LookupVia(ctx, g.DonorDNS, dn)
+		} else {
+			ips, err = lookupRaw(ctx, d, dn)
+		}
 		if err != nil {
 			continue
 		}
 		for _, ip := range ips[:min(len(ips), 3)] {
 			// донор доступен и отдаёт нужный домен (SNI нейтральный, Host – наш)
-			if reachable(ctx, d, ip, "www.google.com", "/generate_204") && serves(ctx, d, ip, host, g.Path) {
+			if reachable(ctx, d, ip, "www.google.com", "/generate_204") && serves(ctx, d, ip, host, g) {
 				return ip
 			}
 		}
@@ -218,7 +258,7 @@ func reachable(ctx context.Context, d *netx.Dialer, ip, host, path string) bool 
 	return request(ctx, d, ip, host, path) != 0
 }
 
-func serves(ctx context.Context, d *netx.Dialer, ip, host, path string) bool {
-	c := request(ctx, d, ip, host, path)
-	return c >= 200 && c < 400
+func serves(ctx context.Context, d *netx.Dialer, ip, host string, g Group) bool {
+	c := request(ctx, d, ip, host, g.Path)
+	return c >= 200 && c < 400 || slices.Contains(g.Codes, c)
 }

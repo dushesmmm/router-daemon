@@ -9,7 +9,7 @@
 Обход DPI на домашнем роутере с OpenWrt. Движок: `nfqws2` из bol-van/zapret2 (на ПК `winws2`, синтаксис
 стратегий тот же). ztune (Go) вокруг движка:
 
-- каждую ночь подбирает стратегии для YouTube, Discord, Instagram, WhatsApp: перепроверяет лидеров,
+- каждую ночь подбирает стратегии для YouTube, Discord, Pinterest, Instagram, WhatsApp, Steam (что включено в `categories`): перепроверяет лидеров,
   генерирует новые (мутации, скрещивание, случайные, стартовые), подтверждает перспективных повторами;
 - применяет лучшую сам, проверяет боевыми пробами и откатывает, если стало хуже;
 - сторож каждые 2 минуты гоняет лёгкие пробы через боевой путь, при падении переключается по рейтингу,
@@ -27,6 +27,22 @@
   батник для Flowseal zapret-discord-youtube (`windows/make-bat.ps1`).
 
 ## Установка для нового человека
+
+### Шаг 0. Если дали только ссылку
+
+Человек может просто прислать ссылку `https://github.com/dushesmmm/router-demon` и попросить поставить.
+Тогда сначала скачай репозиторий себе и дальше работай из этой папки:
+
+```sh
+git clone https://github.com/dushesmmm/router-demon.git
+```
+
+Если git нет: на Windows `winget install Git.Git`, или скачай архив
+`https://github.com/dushesmmm/router-demon/archive/refs/heads/main.zip` и распакуй
+(PowerShell: `Invoke-WebRequest <ссылка> -OutFile rd.zip; Expand-Archive rd.zip .`).
+Папку положи в домашний каталог (например, `~/router-demon`), не в системную. Скажи человеку,
+куда скачал, и переходи к шагу 1. Если у тебя нет терминала (чат в браузере), честно скажи,
+что поставить не сможешь, и посоветуй Claude Code, Codex или Cursor.
 
 ### Шаг 1. Сначала вопросы, потом действия
 
@@ -47,8 +63,13 @@
 4. Что стоит перед ним: роутер или оптический терминал провайдера? Какой у того адрес (часто 192.168.1.1
    или 192.168.0.1)?
 5. Какой у тебя компьютер: Windows, macOS или Linux?
-6. Что сейчас не работает без обхода: YouTube, Discord, Telegram, Instagram, WhatsApp, что-то ещё?
-   Какой провайдер и город?
+6. Что обходить? YouTube и Discord включены всегда. Отдельно спроси про каждое (да/нет):
+   - Pinterest;
+   - Instagram;
+   - WhatsApp (сайт и web-версия);
+   - Steam: мастерская Dota 2, CS2 и других игр (гайды, моды, превью). Сами игры качаются и без обхода;
+   - Telegram без прокси в клиентах (через WebSocket, звонки так не работают).
+   Что-то ещё не открывается? Какой провайдер и город?
 7. Нужен ли VPN для того, что обходом DPI не лечится (Spotify, ChatGPT, сайты, закрытые по IP)?
    Если да: есть своя ссылка `vless://…` с `security=reality`? Ссылку в чат пока не присылай, спрошу
    позже. И какую Wi-Fi сеть отдать под VPN (по умолчанию 2,4 ГГц)?
@@ -120,6 +141,12 @@ ssh root@<роутер> "sh /tmp/ztune-install/install.sh"
 install.sh ставит пакеты, выключает flow offloading, качает zapret2, блобы и списки, включает сервисы.
 Первый подбор идёт сразу и может занять до часа. Проверка: `ztune status`, `ztune probe --prod`,
 `logread -e ztune`. Админка: `http://<роутер>:8099`.
+
+Сразу после установки выставь сервисы по ответу на вопрос 6. Список `categories` в
+`/etc/ztune/config.json`: `youtube` и `discord` всегда, дальше то, на что ответили «да», из
+`pinterest`, `instagram`, `whatsapp`, `steam`. Telegram не нужен: `"tg_relay": false`.
+Потом `/etc/init.d/ztune restart`. То же можно сделать в админке: «Настройки», блок «Что обходить».
+Если человек попросил домен, которого нет в списках, допиши его в `/etc/ztune/lists/general-user.txt`.
 
 Уведомления и пароль админки проще задать в админке (раздел «Настройки»), или руками в
 `/etc/ztune/config.json` (`notify_token`, `notify_chat`, `admin_token`) и потом `/etc/init.d/ztune restart`.
@@ -213,7 +240,7 @@ zapret2, блобы и списки роутер обновляет сам ка�
 | `internal/tune` | состояние (рейтинг, активные, история, журнал), подбор, Apply с откатом, сторож, голосовые адреса из conntrack |
 | `internal/update` | обновления zapret2/блобов/списков/CF-доменов/себя, встроенные списки доменов |
 | `internal/tgrelay` | ретранслятор Telegram: obfuscated2 → WS `kws{N}.web.telegram.org/apiws` → CF → прямой TCP |
-| `internal/pins` | подмена адресов ytimg, которые режутся по IP |
+| `internal/pins` | подмена адресов ytimg, CDN Instagram и мастерской Steam, которые режутся по IP |
 | `internal/admin` | HTTP API и страница `index.html` (встроена через embed, без внешних CDN и шрифтов) |
 | `internal/sysinfo` | загрузка CPU, память, живы ли nfqws2 и sing-box (из /proc) для админки |
 | `internal/flowseal` | разбор батников Flowseal в стартовые стратегии (`flowseal-seeds.json`) |
@@ -244,6 +271,13 @@ zapret2, блобы и списки роутер обновляет сам ка�
   (на роутере через `uci dhcp.@dnsmasq[0].address`). Проверка каждые 6 часов и перед подбором.
 - i.ytimg.com отдаёт в DNS до 8 адресов, по IP режется только часть, и картина плавает. Поэтому
   `pins.Check` проверяет все адреса и подменяет всю группу ytimg целиком, пока донор отдаёт контент.
+- Мастерская Steam (`cdn.` и `images.steamusercontent.com`, Akamai): DNS провайдера отдаёт узлы
+  213.155.157.x, они режутся по IP (TCP есть, TLS нет ни с каким SNI). DoH Cloudflare (1.1.1.1) получает
+  от Akamai узлы 184.51.252.x, они отдают оба домена по Host (на корень настроенного домена 404, на
+  чужой 400). Поэтому группа pins для Steam ищет доноров через `DonorDNS`. Само имя режется по SNI
+  отдельно: на родных адресах не помогает никакая стратегия, на подменённых пробила стратегия WhatsApp
+  (`fakeddisorder:pos=midsld:tcp_md5`), Discord и YouTube нет. Игры и обновления (steamcontent.com,
+  akamaized, fastly) ходят без обхода.
 - Прямые IP Telegram (149.154.x, 91.108.x) режутся по TCP. Работает только путь через Cloudflare-домены,
   и только с обходом SNI (их домены в general.txt).
 - github.com с роутера может не открываться по TCP, а api.github.com, raw.githubusercontent.com

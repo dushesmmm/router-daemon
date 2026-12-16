@@ -42,6 +42,23 @@ func newDoH(u string, d *Dialer) *doh {
 	return &doh{url: u, hc: &http.Client{Transport: tr, Timeout: 8 * time.Second}, cache: map[string]dohEntry{}}
 }
 
+// LookupVia резолвит host через DoH-сервер u (JSON-формат, адрес сервера - IP), минуя подмены.
+// Нужен, когда DNS провайдера отдаёт адреса CDN, которые режутся по IP, а другой резолвер
+// получает от CDN другие узлы (Akamai отвечает по месту резолвера).
+func (d *Dialer) LookupVia(ctx context.Context, u, host string) ([]string, error) {
+	d.mu.Lock()
+	if d.via == nil {
+		d.via = map[string]*doh{}
+	}
+	x := d.via[u]
+	if x == nil {
+		x = newDoH(u, d)
+		d.via[u] = x
+	}
+	d.mu.Unlock()
+	return x.lookup(ctx, host)
+}
+
 func (x *doh) lookup(ctx context.Context, host string) ([]string, error) {
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	x.mu.Lock()

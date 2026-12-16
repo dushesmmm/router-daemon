@@ -18,6 +18,9 @@ func ApplyDnsmasq(groups []Group, want map[string]string) (changed bool, err err
 		for _, h := range g.Hosts {
 			ours[h] = true
 		}
+		if g.Domain != "" {
+			ours[g.Domain] = true
+		}
 	}
 	out, _ := exec.Command("uci", "-q", "get", "dhcp.@dnsmasq[0].address").Output()
 	var keep, have []string
