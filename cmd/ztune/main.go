@@ -624,14 +624,33 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 	}
 
 	// фоновые операции не должны идти одновременно с действиями из админки
-	runExclusive := func(what string, f func()) {
+	// false - не запустилось, занято другим
+	runExclusive := func(what string, f func()) bool {
 		if !busy.CompareAndSwap(false, true) {
-			return
+			return false
 		}
 		busyWhat.Store(what)
 		defer busy.Store(false)
 		f()
+		return true
 	}
+
+	// Новую версию проверяем в своей горутине: сторож с экстренным подбором и ночной подбор
+	// держат основной цикл десятки минут, а уведомление о релизе ждать их не должно.
+	go func() {
+		t := time.NewTimer(3 * time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			checkUpgrade(ctx, env, update.NewClient(c))
+			_ = env.State.Save()
+			t.Reset(6 * time.Hour)
+		}
+	}()
 
 	watch := time.NewTicker(c.WatchEvery.Duration)
 	defer watch.Stop()
@@ -657,7 +676,9 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 			}
 			if now.After(nextUpdate) {
 				nextUpdate = now.Add(c.UpdateEvery.Duration)
-				runExclusive("обновление", func() { runUpdates(ctx, env, relay, "all") })
+				if !runExclusive("обновление", func() { runUpdates(ctx, env, relay, "all") }) {
+					nextUpdate = now.Add(10 * time.Minute) // занято действием из админки или бота, повторим скоро
+				}
 			}
 			if now.After(nextVPN) && c.VPNCheckEvery.Duration > 0 {
 				nextVPN = now.Add(c.VPNCheckEvery.Duration)
