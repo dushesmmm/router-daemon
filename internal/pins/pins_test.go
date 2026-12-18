@@ -18,6 +18,9 @@ func TestForSkipsDisabledCategories(t *testing.T) {
 	if len(gs) == 0 || gs[0].Hosts[0] != "i.ytimg.com" {
 		t.Fatal("группа ytimg должна быть всегда")
 	}
+	if !has(gs, "vercel.app") {
+		t.Fatal("группа vercel.app должна быть всегда")
+	}
 	if !has(For([]string{"steam"}), "steamusercontent.com") {
 		t.Fatal("нет группы steam при включённой категории")
 	}

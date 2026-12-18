@@ -37,6 +37,9 @@ type Group struct {
 	// Codes - какие ещё коды ответа, кроме 2xx-3xx, значат «донор отдаёт этот домен».
 	// Akamai на корень настроенного домена отвечает 404, на чужой 400.
 	Codes []int
+	// SNI - имя для рукопожатия вместо www.google.com. Нужно, когда фронтенд не отвечает
+	// на чужое имя (Vercel рвёт TLS). Доступность адреса тогда проверяется по этому же имени.
+	SNI string
 }
 
 // Default – известные группы.
@@ -68,6 +71,17 @@ var Default = []Group{
 		DonorDNS: "https://1.1.1.1/dns-query",
 		Codes:    []int{404},
 	},
+	{
+		// Сайты на Vercel (*.vercel.app). Провайдер режет часть их адресов по IP (216.198.79.3,
+		// 64.29.17.3, декабрь 2026), остальные (cname.vercel-dns.com: 76.76.21.x, 66.33.60.x)
+		// отдают любой проект по SNI и Host. SNI не режется, стратегия не нужна. Чужой SNI
+		// Vercel не принимает, поэтому проверка идёт с именем vercel.app.
+		Hosts:  []string{"nextjs.vercel.app"},
+		Donors: []string{"cname.vercel-dns.com", "vercel.app"},
+		Path:   "/",
+		Domain: "vercel.app",
+		SNI:    "vercel.app",
+	},
 }
 
 // For - группы, нужные при включённых категориях.
@@ -98,7 +112,7 @@ func Check(ctx context.Context, d *netx.Dialer, groups []Group, prev map[string]
 		var donorIP string
 		for _, h := range g.Hosts {
 			if ip := prev[h]; ip != "" && donorIP == "" {
-				if reachable(ctx, d, ip, "www.google.com", "/generate_204") && serves(ctx, d, ip, h, g) {
+				if reachable(ctx, d, ip, g) && serves(ctx, d, ip, h, g) {
 					donorIP = ip
 				}
 				break
@@ -118,7 +132,7 @@ func Check(ctx context.Context, d *netx.Dialer, groups []Group, prev map[string]
 			// DNS отдаёт по несколько адресов, и провайдер режет только часть из них.
 			// Клиент возьмёт любой, поэтому подмена нужна, если не проходит хоть один.
 			r.OwnIP = ips[0]
-			if bad := unreachable(ctx, d, ips); bad == "" {
+			if bad := unreachable(ctx, d, ips, g); bad == "" {
 				res = append(res, r)
 				continue
 			} else {
@@ -169,7 +183,7 @@ func Check(ctx context.Context, d *netx.Dialer, groups []Group, prev map[string]
 }
 
 // unreachable проверяет адреса параллельно и возвращает первый недоступный ("" – все рабочие).
-func unreachable(ctx context.Context, d *netx.Dialer, ips []string) string {
+func unreachable(ctx context.Context, d *netx.Dialer, ips []string, g Group) string {
 	ips = ips[:min(len(ips), 8)]
 	ok := make([]bool, len(ips))
 	var wg sync.WaitGroup
@@ -177,7 +191,7 @@ func unreachable(ctx context.Context, d *netx.Dialer, ips []string) string {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ok[i] = reachable(ctx, d, ip, "www.google.com", "/generate_204")
+			ok[i] = reachable(ctx, d, ip, g)
 		}()
 	}
 	wg.Wait()
@@ -216,7 +230,7 @@ func findDonor(ctx context.Context, d *netx.Dialer, g Group, host string) string
 		}
 		for _, ip := range ips[:min(len(ips), 3)] {
 			// донор доступен и отдаёт нужный домен (SNI нейтральный, Host – наш)
-			if reachable(ctx, d, ip, "www.google.com", "/generate_204") && serves(ctx, d, ip, host, g) {
+			if reachable(ctx, d, ip, g) && serves(ctx, d, ip, host, g) {
 				return ip
 			}
 		}
@@ -224,8 +238,8 @@ func findDonor(ctx context.Context, d *netx.Dialer, g Group, host string) string
 	return ""
 }
 
-// request – HTTPS-запрос к ip с заданным SNI www.google.com и Host. Возвращает код ответа (0 – не дошли).
-func request(ctx context.Context, d *netx.Dialer, ip, host, path string) int {
+// request – HTTPS-запрос к ip с заданными SNI и Host. Возвращает код ответа (0 – не дошли).
+func request(ctx context.Context, d *netx.Dialer, ip, sni, host, path string) int {
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
 	raw, err := d.DialTCP(ctx, net.JoinHostPort(ip, "443"))
@@ -236,7 +250,7 @@ func request(ctx context.Context, d *netx.Dialer, ip, host, path string) int {
 	dl, _ := ctx.Deadline()
 	_ = raw.SetDeadline(dl)
 	// сертификат не проверяем: SNI чужой нарочно, нам важно только, дойдут ли байты
-	tc := tls.Client(raw, &tls.Config{ServerName: "www.google.com", InsecureSkipVerify: true, NextProtos: []string{"http/1.1"}})
+	tc := tls.Client(raw, &tls.Config{ServerName: sni, InsecureSkipVerify: true, NextProtos: []string{"http/1.1"}})
 	if err := tc.HandshakeContext(ctx); err != nil {
 		return 0
 	}
@@ -254,11 +268,22 @@ func request(ctx context.Context, d *netx.Dialer, ip, host, path string) int {
 	return code
 }
 
-func reachable(ctx context.Context, d *netx.Dialer, ip, host, path string) bool {
-	return request(ctx, d, ip, host, path) != 0
+func (g Group) sni() string {
+	if g.SNI != "" {
+		return g.SNI
+	}
+	return "www.google.com"
+}
+
+// reachable - дошёл ли TLS до адреса и ответил ли фронтенд хоть чем-то.
+func reachable(ctx context.Context, d *netx.Dialer, ip string, g Group) bool {
+	if g.SNI != "" {
+		return request(ctx, d, ip, g.SNI, g.SNI, "/") != 0
+	}
+	return request(ctx, d, ip, "www.google.com", "www.google.com", "/generate_204") != 0
 }
 
 func serves(ctx context.Context, d *netx.Dialer, ip, host string, g Group) bool {
-	c := request(ctx, d, ip, host, g.Path)
+	c := request(ctx, d, ip, g.sni(), host, g.Path)
 	return c >= 200 && c < 400 || slices.Contains(g.Codes, c)
 }

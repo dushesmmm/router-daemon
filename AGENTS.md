@@ -278,6 +278,10 @@ zapret2, блобы и списки роутер обновляет сам ка�
   отдельно: на родных адресах не помогает никакая стратегия, на подменённых пробила стратегия WhatsApp
   (`fakeddisorder:pos=midsld:tcp_md5`), Discord и YouTube нет. Игры и обновления (steamcontent.com,
   akamaized, fastly) ходят без обхода.
+- Vercel (`*.vercel.app`): DNS отдаёт 216.198.79.3 и 64.29.17.3, они режутся по IP (TCP не проходит).
+  Адреса `cname.vercel-dns.com` (76.76.21.x, 66.33.60.x) и `.195` отдают любой проект по SNI, SNI не режется.
+  Чужой SNI Vercel не принимает (TLS рвётся), поэтому у группы pins поле `SNI: "vercel.app"`, и проверка
+  доступности идёт с ним, а не с www.google.com. Подменяется весь домен vercel.app.
 - Прямые IP Telegram (149.154.x, 91.108.x) режутся по TCP. Работает только путь через Cloudflare-домены,
   и только с обходом SNI (их домены в general.txt).
 - github.com с роутера может не открываться по TCP, а api.github.com, raw.githubusercontent.com
