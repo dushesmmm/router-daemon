@@ -16,8 +16,9 @@
 #   NET=192.168.20                          # подсеть VPN-Wi-Fi, не должна совпадать с lan и сетью провайдера
 #   RADIO=default_radio0                    # секция wireless точки доступа, которая уходит в VPN
 #   EXTRA="steamcommunity.com steam-chat.com" # свои домены через VPN сверх списков
-#   LAN_DOMAINS="tiktok.com"                # домены через VPN и в обычной сети (lan). По умолчанию TikTok,
-#                                           # LAN_DOMAINS="" выключает
+#   LAN_DOMAINS="tiktok.com"                # домены через VPN и в обычной сети (lan). По умолчанию TikTok, WhatsApp
+#                                           # и нейросети. Добавить свой: LAN_DOMAINS="$LAN_DOMAINS site.com",
+#                                           # выключить: LAN_DOMAINS=""
 #   WEB_CIDR="104.16.0.0/13"                # подсети, сайты в которых (порты 80 и 443) идут через VPN во всех сетях.
 #                                           # По умолчанию Cloudflare и Vercel, WEB_CIDR="" выключает
 # vpntun.input=ACCEPT обязателен: стек system возвращает пакеты в ядро через tun к слушателю sing-box.
@@ -34,9 +35,26 @@ LISTS=https://raw.githubusercontent.com/itdoginfo/allow-domains/main
 # свои домены через VPN, которых нет в списке (игровой трафик Steam/Dota идёт напрямую, это сайт сообщества)
 EXTRA="steamcommunity.com steam-chat.com"
 RADIO=default_radio0
-# TikTok сам отдаёт российским IP урезанную ленту, поэтому через VPN он идёт во всех сетях роутера.
+# LAN_DOMAINS идут через VPN во всех сетях роутера.
+# TikTok сам отдаёт российским IP урезанную ленту.
 # Список: itdoginfo Services/tiktok.lst (в russia_inside нет tik-tokapi.com)
-LAN_DOMAINS="tiktok.com tiktokv.com tiktokv.us tiktokv.eu tiktokw.us tik-tokapi.com tiktokcdn.com tiktokcdn-us.com tiktokcdn-eu.com tiktokd.net tiktokd.org ttwstatic.com byteoversea.com ibytedtos.com muscdn.com musical.ly"
+TIKTOK="tiktok.com tiktokv.com tiktokv.us tiktokv.eu tiktokw.us tik-tokapi.com tiktokcdn.com tiktokcdn-us.com tiktokcdn-eu.com tiktokd.net tiktokd.org ttwstatic.com byteoversea.com ibytedtos.com muscdn.com musical.ly"
+# WhatsApp провайдер режет по IP
+WHATSAPP="whatsapp.com whatsapp.net whatsapp.biz wa.me"
+# Нейросети сами отказывают российским IP
+AI="openai.com chatgpt.com chat.com sora.com oaistatic.com oaiusercontent.com production-openaicom-storage.azureedge.net
+anthropic.com claude.ai claude.com claudeusercontent.com
+x.ai grok.com grok.x.com
+gemini.google.com gemini.google aistudio.google.com ai.google.dev makersuite.google.com notebooklm.google.com notebooklm.google
+generativelanguage.googleapis.com generativeai.google bard.google.com labs.google jules.google.com jules.google stitch.withgoogle.com
+antigravity.google antigravity.googleapis.com antigravity-pa.googleapis.com antigravity-unleash.goog deepmind.com deepmind.google
+aida.googleapis.com aisandbox-pa.googleapis.com geller-pa.googleapis.com proactivebackend-pa.googleapis.com
+robinfrontend-pa.googleapis.com speechs3proto2-pa.googleapis.com clients6.google.com
+copilot.microsoft.com designer.microsoft.com githubcopilot.com
+perplexity.ai pplx.ai mistral.ai meta.ai poe.com character.ai groq.com openrouter.ai manus.im genspark.ai deepl.com
+cursor.com cursor.sh cursorapi.com cursor-cdn.com windsurf.com codeium.com trae.ai augmentcode.com lovable.dev bolt.new v0.app v0.dev
+midjourney.com ideogram.ai leonardo.ai recraft.ai krea.ai runwayml.com lumalabs.ai pika.art elevenlabs.io suno.com suno.ai udio.com"
+LAN_DOMAINS="$TIKTOK $WHATSAPP $AI"
 # dnsmasq отдаёт LAN_DOMAINS в sing-box (этот порт), тот отвечает адресами FAKENET, а они маршрутом уходят в tun
 LANDNS=127.0.0.1#5354
 FAKENET=198.18.0.0/15
@@ -158,20 +176,19 @@ web_clean() {
 	for s in $(uci -q show network | sed -n 's/^network\.\(vpn_web[_0-9]*\)=.*/\1/p'); do uci -q delete network.$s || true; done
 }
 
-# lan_dns прописывает LAN_DOMAINS в dnsmasq (пустой аргумент убирает), dnsmasq трогает только при изменениях
+# lan_dns прописывает LAN_DOMAINS в dnsmasq, по записи на домен: строка конфига dnsmasq не длиннее 1024 (пустой аргумент убирает), dnsmasq трогает только при изменениях
 lan_dns() {
 	want=""
-	for d in $1; do want="$want/$d"; done
-	[ -z "$want" ] || want="$want/$LANDNS"
+	for d in $1; do want="$want/$d/$LANDNS "; done
 	have=""
 	for v in $(uci -q get dhcp.@dnsmasq[0].server || true); do
-		case "$v" in */"$LANDNS") have="$have$v" ;; esac
+		case "$v" in */"$LANDNS") have="$have$v " ;; esac
 	done
 	[ "$have" = "$want" ] && return 0
 	for v in $(uci -q get dhcp.@dnsmasq[0].server || true); do
 		case "$v" in */"$LANDNS") uci del_list dhcp.@dnsmasq[0].server="$v" ;; esac
 	done
-	[ -z "$want" ] || uci add_list dhcp.@dnsmasq[0].server="$want"
+	for v in $want; do uci add_list dhcp.@dnsmasq[0].server="$v"; done
 	uci commit dhcp
 	/etc/init.d/dnsmasq restart
 }
