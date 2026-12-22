@@ -43,7 +43,7 @@ jobs:
           GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$ld" -o dist/ztune-linux-x86_64 ./cmd/ztune
           GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ld" -o dist/ztune.exe ./cmd/ztune
           # скрипты установки для router/get.sh
-          tar -czf dist/install.tar.gz -C router install.sh vpn.sh files
+          tar -czf dist/install.tar.gz LICENSE NOTICE -C router install.sh vpn.sh files
           cd dist && sha256sum * > sha256sum.txt
 
       - name: release

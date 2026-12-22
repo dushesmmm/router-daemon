@@ -296,3 +296,9 @@ VLESS + Reality: [как подключить](#какой-vpn-подойдёт)
 
 DPI bypass for OpenWrt routers (zapret2 / nfqws2) with automatic strategy tuning, per-site VPN routing (VLESS Reality,
 sing-box), web admin panel and Telegram bot.
+
+## Лицензия
+
+[Apache License 2.0](LICENSE), автор [dushesmmm](https://github.com/dushesmmm). Код можно брать, менять и использовать, в том числе
+в платных проектах, но в копиях и переделках нужно оставить файлы [LICENSE](LICENSE) и [NOTICE](NOTICE) с именем автора и ссылкой
+на этот репозиторий и отметить, какие файлы изменены.
