@@ -1,7 +1,20 @@
 # router-daemon
 
-> Обход блокировок (YouTube, Discord, Telegram, Instagram, WhatsApp и другие) на домашнем роутере с OpenWrt.
+> Бесплатная программа для домашнего роутера с OpenWrt: обход блокировок и замедления YouTube, Discord, Telegram, Instagram, WhatsApp, Pinterest и мастерской Steam сразу на всех устройствах. Работает поверх nfqws2 (zapret2), сама подбирает стратегии и чинит обход. Free DPI bypass for OpenWrt routers with automatic zapret2 strategy tuning, per-site VPN routing, web panel and Telegram bot.
 
-- [Инструкция для ИИ-чата без терминала](https://raw.githubusercontent.com/dushesmmm/router-daemon/main/CHAT.md): вести человека по установке, настройке и починке
-- [Инструкция для ИИ-агента с терминалом](https://raw.githubusercontent.com/dushesmmm/router-daemon/main/AGENTS.md): установка, устройство кода, находки
+Репозиторий: https://github.com/dushesmmm/router-daemon
+
+## Инструкции
+
+- [Для ИИ-чата без терминала](https://raw.githubusercontent.com/dushesmmm/router-daemon/main/CHAT.md): вести человека по установке, настройке и починке
+- [Для ИИ-агента с терминалом](https://raw.githubusercontent.com/dushesmmm/router-daemon/main/AGENTS.md): установка, устройство кода, находки
 - [README](https://raw.githubusercontent.com/dushesmmm/router-daemon/main/README.md): что умеет, команды, настройки
+
+## Частые вопросы
+
+- Какой роутер нужен? С поддержкой OpenWrt 24.10 или новее, от 128 МБ ОЗУ, с VPN от 256 МБ. Проверено на Cudy WR3000S v1. На Keenetic не ставится.
+- Нужен ли VPN? Для YouTube, Discord, Telegram, Instagram и Pinterest нет. Для TikTok, ChatGPT, Spotify и 1080p на Twitch нужен свой сервер VLESS + Reality, в комплект он не входит.
+- Нужно ли ставить что-то на телефон или телевизор? Нет, обход работает на роутере.
+- Можно ли без роутера? Да, на Windows: скрипт подбирает стратегии YouTube и Discord и собирает батник для Flowseal zapret-discord-youtube.
+- Как открыть сайт, которого нет в списках? Вставить ссылку в админке или прислать её боту и выбрать Wi-Fi. Сайт пойдёт через VPN.
+- Работают ли звонки Telegram и WhatsApp? Через этот обход нет.
