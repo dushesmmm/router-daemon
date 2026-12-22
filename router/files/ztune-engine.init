@@ -1,6 +1,6 @@
 #!/bin/sh /etc/rc.common
 # Боевой nfqws2. Аргументы пишет ztune в /etc/ztune/engine.args (по одному на строку).
-# Правила nftables ставятся здесь же: нет движка – нет правил, трафик идёт как есть.
+# Правила nftables ставятся здесь же. В правилах bypass: если движок упал, трафик идёт как есть.
 
 START=95
 STOP=10
@@ -13,7 +13,9 @@ ZTUNE=/usr/bin/ztune
 start_service() {
 	[ -x "$BIN" ] || { echo "нет $BIN, запусти: ztune init"; return 1; }
 	[ -s "$ARGS" ] || { echo "нет $ARGS, запусти: ztune init"; return 1; }
-	$ZTUNE fw up || return 1
+	# после отключения света роутер грузится раньше терминала провайдера, WAN ещё нет: движок всё равно
+	# запускаем, правила поставит триггер, когда WAN поднимется
+	$ZTUNE fw up || echo "правила nftables пока не встали, жду WAN"
 	procd_open_instance nfqws2
 	procd_set_param command "$BIN"
 	while IFS= read -r a || [ -n "$a" ]; do
@@ -32,6 +34,7 @@ stop_service() {
 service_triggers() {
 	# после перезапуска firewall или смены WAN правила ставятся заново
 	procd_add_reload_trigger firewall network
+	procd_add_interface_trigger "interface.*.up" wan /etc/init.d/ztune-engine reload
 }
 
 reload_service() {

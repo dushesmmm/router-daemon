@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"ztune/internal/engine"
 	"ztune/internal/probe"
 	"ztune/internal/strategy"
 )
@@ -39,6 +40,15 @@ func (e *Env) Watch(ctx context.Context) {
 		return // идёт подбор – не мешаем
 	}
 	defer e.busy.Unlock()
+	// мёртвый движок – не повод менять стратегии: сначала поднять его
+	if !engine.ProdRunning() {
+		if err := engine.RestartProd(); err != nil {
+			e.Log("error", "боевой nfqws2 не запущен и не поднимается: %v", err)
+		} else {
+			e.Log("warn", "боевой nfqws2 не был запущен, поднял")
+			e.notify("Обход был выключен (nfqws2 не работал), сторож его поднял")
+		}
+	}
 	e.learnVoice()
 	cats := append(append([]string{}, e.Cfg.Categories...), "discord-voice", "quic")
 	// сначала все категории и дешёвое переключение по рейтингу, экстренные подборы потом:

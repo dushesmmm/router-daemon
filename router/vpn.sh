@@ -2,7 +2,8 @@
 # VPN-подсеть для заблокированного: отдельный Wi-Fi (по умолчанию радио 2,4 ГГц) → своя подсеть → tun-vpn
 # (sing-box). Заблокированное в РФ (списки itdoginfo, Telegram, Meta, X, голос Discord, звонки)
 # уходит через VLESS Reality, всё остальное (российские сайты, Steam/Dota) идёт напрямую через wan
-# с обходом ztune. Остальные Wi-Fi и провод остаются в обычной сети без VPN.
+# с обходом ztune. Остальные Wi-Fi и провод остаются в обычной сети, через VPN там идут только LAN_DOMAINS
+# и WEB_CIDR.
 #
 #   sh vpn.sh import   # прочитать ссылку vless://…security=reality… со stdin и записать vpn.env
 #   sh vpn.sh up       # настроить (можно повторять)
@@ -15,6 +16,10 @@
 #   NET=192.168.20                          # подсеть VPN-Wi-Fi, не должна совпадать с lan и сетью провайдера
 #   RADIO=default_radio0                    # секция wireless точки доступа, которая уходит в VPN
 #   EXTRA="steamcommunity.com steam-chat.com" # свои домены через VPN сверх списков
+#   LAN_DOMAINS="tiktok.com"                # домены через VPN и в обычной сети (lan). По умолчанию TikTok,
+#                                           # LAN_DOMAINS="" выключает
+#   WEB_CIDR="104.16.0.0/13"                # подсети, сайты в которых (порты 80 и 443) идут через VPN во всех сетях.
+#                                           # По умолчанию Cloudflare и Vercel, WEB_CIDR="" выключает
 # vpntun.input=ACCEPT обязателен: стек system возвращает пакеты в ядро через tun к слушателю sing-box.
 # Если sing-box упал, маршрут через tun-vpn пропадает и подсеть уходит в wan напрямую (с обходом).
 set -e
@@ -29,6 +34,16 @@ LISTS=https://raw.githubusercontent.com/itdoginfo/allow-domains/main
 # свои домены через VPN, которых нет в списке (игровой трафик Steam/Dota идёт напрямую, это сайт сообщества)
 EXTRA="steamcommunity.com steam-chat.com"
 RADIO=default_radio0
+# TikTok сам отдаёт российским IP урезанную ленту, поэтому через VPN он идёт во всех сетях роутера.
+# Список: itdoginfo Services/tiktok.lst (в russia_inside нет tik-tokapi.com)
+LAN_DOMAINS="tiktok.com tiktokv.com tiktokv.us tiktokv.eu tiktokw.us tik-tokapi.com tiktokcdn.com tiktokcdn-us.com tiktokcdn-eu.com tiktokd.net tiktokd.org ttwstatic.com byteoversea.com ibytedtos.com muscdn.com musical.ly"
+# dnsmasq отдаёт LAN_DOMAINS в sing-box (этот порт), тот отвечает адресами FAKENET, а они маршрутом уходят в tun
+LANDNS=127.0.0.1#5354
+FAKENET=198.18.0.0/15
+# Cloudflare (cloudflare.com/ips-v4 и две подсети, которых там нет) и Vercel: провайдер режет часть
+# адресов и часть имён вразнобой, стратегией не лечится
+WEB_CIDR="173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 8.6.112.0/24 8.47.69.0/24 76.76.21.0/24 66.33.60.0/24 216.198.79.0/24 64.29.17.0/24 64.239.64.0/18 216.150.1.0/24 216.150.16.0/24"
+WEBTABLE=121
 # настройки из vpn.env перекрывают умолчания выше
 [ -r "$ENV" ] && . "$ENV"
 
@@ -62,17 +77,29 @@ gen() {
 	done
 	CIDR=${CIDR%,}
 	DOM=""
-	for d in $EXTRA; do DOM="$DOM\"$d\","; done
+	for d in $EXTRA $LAN_DOMAINS; do DOM="$DOM\"$d\","; done
 	DOM=${DOM%,}
+	WEB=""
+	for c in $WEB_CIDR; do WEB="$WEB\"$c\","; done
+	WEB=${WEB%,}
+	# Discord в обычной сети идёт напрямую, его пробивает стратегия ztune
+	DC=""
+	for d in $(grep -hoE '^[a-z0-9.-]+' /etc/ztune/lists/discord.txt 2>/dev/null || echo discord.com); do DC="$DC\"$d\","; done
+	DC=${DC%,}
+	LANIP=$(uci -q get network.lan.ipaddr || echo 192.168.1.1); LANIP=${LANIP%%/*}
+	LANNET="${LANIP%.*}.0/24"
 	cat > /etc/sing-box/config.json <<EOF
 {
   "log": {"level": "warn"},
   "dns": {
     "servers": [
       {"type": "udp", "tag": "remote", "server": "1.1.1.1", "detour": "vpn"},
-      {"type": "udp", "tag": "local", "server": "127.0.0.1"}
+      {"type": "udp", "tag": "local", "server": "127.0.0.1"},
+      {"type": "fakeip", "tag": "fake", "inet4_range": "$FAKENET"}
     ],
-    "rules": [{"rule_set": ["blocked", "telegram", "geoblock", "google-ai"], "server": "remote"},
+    "rules": [{"inbound": "dns-lan", "query_type": ["A"], "server": "fake", "rewrite_ttl": 60},
+              {"inbound": "dns-lan", "action": "predefined", "rcode": "NOERROR"},
+              {"rule_set": ["blocked", "telegram", "geoblock", "google-ai"], "server": "remote"},
               {"domain_suffix": [$DOM], "server": "remote"}],
     "final": "local"
   },
@@ -81,6 +108,8 @@ gen() {
     "address": ["172.19.0.1/30"], "mtu": 1500, "auto_route": false, "stack": "system"
   }, {
     "type": "mixed", "tag": "check", "listen": "127.0.0.1", "listen_port": 2081
+  }, {
+    "type": "direct", "tag": "dns-lan", "listen": "${LANDNS%#*}", "listen_port": ${LANDNS#*#}
   }],
   "outbounds": [
     {"type": "vless", "tag": "vpn", "server": "$SERVER", "server_port": $PORT,
@@ -88,17 +117,23 @@ gen() {
      "tls": {"enabled": true, "server_name": "$SNI",
              "utls": {"enabled": true, "fingerprint": "chrome"},
              "reality": {"enabled": true, "public_key": "$PUB", "short_id": "$SID"}}},
-    {"type": "direct", "tag": "direct"}
+    {"type": "direct", "tag": "direct"},
+    {"type": "selector", "tag": "web", "outbounds": ["vpn", "direct"], "default": "vpn"}
   ],
   "route": {
     "rules": [
       {"inbound": "check", "outbound": "vpn"},
+      {"inbound": "dns-lan", "action": "hijack-dns"},
       {"action": "sniff"},
       {"protocol": "dns", "action": "hijack-dns"},
       {"ip_is_private": true, "outbound": "direct"},
-      {"rule_set": ["blocked", "telegram", "geoblock", "google-ai"], "outbound": "vpn"},
       {"domain_suffix": [$DOM], "outbound": "vpn"},
+      {"source_ip_cidr": ["$LANNET"], "domain_suffix": [$DC], "outbound": "direct"},
+      {"type": "logical", "mode": "and", "outbound": "direct",
+       "rules": [{"source_ip_cidr": ["$LANNET"]}, {"port": [80, 443], "invert": true}]},
+      {"rule_set": ["blocked", "telegram", "geoblock", "google-ai"], "outbound": "vpn"},
       {"ip_cidr": [$CIDR], "outbound": "vpn"},
+      $([ -z "$WEB" ] || echo "{\"ip_cidr\": [$WEB], \"port\": [80, 443], \"outbound\": \"web\"},")
       {"network": "udp", "port": [3478], "port_range": ["50000:50100", "590:1400"], "outbound": "vpn"}
     ],
     "rule_set": [
@@ -110,11 +145,75 @@ gen() {
     "final": "direct",
     "default_domain_resolver": "local"
   },
-  "experimental": {}
+  "experimental": {"cache_file": {"enabled": true, "path": "/tmp/sing-box-cache.db", "store_fakeip": true},
+                   "clash_api": {"external_controller": "127.0.0.1:9095"}}
 }
 EOF
 	sing-box check -c /etc/sing-box/config.json
 	umask 022
+}
+
+# web_clean убирает маршруты WEB_CIDR из uci (без commit)
+web_clean() {
+	for s in $(uci -q show network | sed -n 's/^network\.\(vpn_web[_0-9]*\)=.*/\1/p'); do uci -q delete network.$s || true; done
+}
+
+# lan_dns прописывает LAN_DOMAINS в dnsmasq (пустой аргумент убирает), dnsmasq трогает только при изменениях
+lan_dns() {
+	want=""
+	for d in $1; do want="$want/$d"; done
+	[ -z "$want" ] || want="$want/$LANDNS"
+	have=""
+	for v in $(uci -q get dhcp.@dnsmasq[0].server || true); do
+		case "$v" in */"$LANDNS") have="$have$v" ;; esac
+	done
+	[ "$have" = "$want" ] && return 0
+	for v in $(uci -q get dhcp.@dnsmasq[0].server || true); do
+		case "$v" in */"$LANDNS") uci del_list dhcp.@dnsmasq[0].server="$v" ;; esac
+	done
+	[ -z "$want" ] || uci add_list dhcp.@dnsmasq[0].server="$want"
+	uci commit dhcp
+	/etc/init.d/dnsmasq restart
+}
+
+# lan_net: маршруты FAKENET и WEB_CIDR в туннель и проход lan → vpntun. WEB_CIDR лежит в своей таблице
+# и только для трафика из lan: сам роутер (пробы ztune, ретранслятор Telegram) ходит напрямую.
+# Если sing-box упал, маршруты пропадают вместе с tun и сайты идут через wan.
+lan_net() {
+	have=$(uci -q show network | sed -n "s/^network\.vpn_web_[0-9]*\.target='\(.*\)'/\1/p" | tr '\n' ' ')
+	want=$(for c in $WEB_CIDR; do printf '%s ' "$c"; done)
+	[ "$(uci -q get network.vpn_fake.target)" = "$FAKENET" ] && [ -n "$(uci -q get firewall.vpn_lan)" ] &&
+		[ "$have" = "$want" ] && return 0
+	web_clean
+	if [ -n "$WEB_CIDR" ]; then
+		n=0
+		for c in $WEB_CIDR; do
+			n=$((n + 1))
+			uci -q batch <<EOF
+set network.vpn_web_$n=route
+set network.vpn_web_$n.interface='vpntun'
+set network.vpn_web_$n.target='$c'
+set network.vpn_web_$n.table='$WEBTABLE'
+EOF
+		done
+		uci -q batch <<EOF
+set network.vpn_web=rule
+set network.vpn_web.in='lan'
+set network.vpn_web.lookup='$WEBTABLE'
+set network.vpn_web.priority='95'
+EOF
+	fi
+	uci -q batch <<EOF
+set network.vpn_fake=route
+set network.vpn_fake.interface='vpntun'
+set network.vpn_fake.target='$FAKENET'
+set firewall.vpn_lan=forwarding
+set firewall.vpn_lan.src='lan'
+set firewall.vpn_lan.dest='vpntun'
+EOF
+	uci commit network; uci commit firewall
+	/etc/init.d/network reload
+	/etc/init.d/firewall reload
 }
 
 # lists: ночное обновление списков (cron): перезапуск sing-box, только если конфиг или списки поменялись
@@ -122,9 +221,14 @@ lists() {
 	old=$(cat /etc/sing-box/*.srs /etc/sing-box/config.json 2>/dev/null | md5sum)
 	gen
 	new=$(cat /etc/sing-box/*.srs /etc/sing-box/config.json | md5sum)
-	[ "$old" = "$new" ] && { echo "списки без изменений"; return 0; }
-	/etc/init.d/sing-box restart
-	echo "списки обновлены"
+	lan_net
+	if [ "$old" = "$new" ]; then
+		echo "списки без изменений"
+	else
+		/etc/init.d/sing-box restart
+		echo "списки обновлены"
+	fi
+	lan_dns "$LAN_DOMAINS"
 }
 
 up() {
@@ -196,6 +300,7 @@ set sing-box.main.enabled='1'
 set sing-box.main.user='root'
 EOF
 	uci commit network; uci commit dhcp; uci commit firewall; uci commit wireless; uci commit sing-box
+	lan_net
 	/etc/init.d/sing-box enable
 	grep -q 'vpn.sh lists' /etc/crontabs/root 2>/dev/null ||
 		echo '40 4 * * * sh /etc/ztune/vpn.sh lists >/dev/null 2>&1' >> /etc/crontabs/root
@@ -204,6 +309,7 @@ EOF
 	/etc/init.d/sing-box restart
 	/etc/init.d/firewall reload
 	/etc/init.d/dnsmasq reload
+	lan_dns "$LAN_DOMAINS"
 	# wifi reload не переносит точку доступа в другой мост, нужен down/up радио
 	wifi down $(phy); sleep 2; wifi up $(phy)
 	sleep 5
@@ -211,11 +317,13 @@ EOF
 }
 
 down() {
+	lan_dns ""
 	uci -q set wireless.$RADIO.network='lan' || true
-	for s in network.br_vpn network.vpnlan network.vpntun network.vpn_default network.vpn_local network.vpn_rule \
-		dhcp.vpnlan firewall.vpnlan firewall.vpntun firewall.vpn_fwd firewall.vpn_fallback; do
+	for s in network.br_vpn network.vpnlan network.vpntun network.vpn_default network.vpn_local network.vpn_rule network.vpn_fake \
+		dhcp.vpnlan firewall.vpnlan firewall.vpntun firewall.vpn_fwd firewall.vpn_fallback firewall.vpn_lan; do
 		uci -q delete $s || true
 	done
+	web_clean
 	uci -q set sing-box.main.enabled='0' || true
 	sed -i '/vpn.sh lists/d' /etc/crontabs/root 2>/dev/null || true
 	uci commit network; uci commit dhcp; uci commit firewall; uci commit wireless; uci commit sing-box
@@ -235,6 +343,10 @@ status() {
 	echo "маршрут: $(ip route show table $TABLE 2>/dev/null | head -1)"
 	ip rule | grep -E "^(90|100):" || true
 	echo "Wi-Fi $(uci -q get wireless.$RADIO.ssid) ($RADIO): сеть $(uci -q get wireless.$RADIO.network)"
+	n=0; for c in $WEB_CIDR; do n=$((n + 1)); done
+	echo "Cloudflare и Vercel через VPN: подсетей $n, маршрутов $(ip route show table $WEBTABLE 2>/dev/null | wc -l)"
+	n=0; for d in $LAN_DOMAINS; do n=$((n + 1)); done
+	echo "через VPN в обычной сети: доменов $n, tiktok.com → $(nslookup -type=a tiktok.com 127.0.0.1 2>/dev/null | sed -n 's/^Address: //p' | tail -1)"
 }
 
 # import разбирает vless://UUID@HOST:PORT?security=reality&pbk=…&sid=…&sni=…#имя со stdin.
@@ -255,7 +367,7 @@ import_link() {
 	done
 	umask 077
 	mkdir -p "$(dirname "$ENV")"
-	keep=$(grep -E '^(NET|RADIO|EXTRA)=' "$ENV" 2>/dev/null || true)
+	keep=$(grep -E '^(NET|RADIO|EXTRA|LAN_DOMAINS|WEB_CIDR)=' "$ENV" 2>/dev/null || true)
 	{
 		echo "SERVER=$SERVER"; echo "PORT=$PORT"; echo "SNI=$SNI"
 		echo "PUB=$PUB"; echo "UUID=$UUID"; echo "SID=$SID"

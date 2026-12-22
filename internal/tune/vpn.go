@@ -77,6 +77,11 @@ func (e *Env) CheckVPN(ctx context.Context) VPNHealth {
 	}
 	e.State.VPN = h
 	e.State.mu.Unlock()
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		if err := webVia(ctx, h.OK); err != nil {
+			e.Log("warn", "сайты Cloudflare и Vercel: путь не переключился: %v", err)
+		}
+	}
 	if msg != "" {
 		level := "info"
 		if !h.OK {
@@ -86,6 +91,36 @@ func (e *Env) CheckVPN(ctx context.Context) VPNHealth {
 		e.notify("%s", msg)
 	}
 	return h
+}
+
+// webSelector - переключатель sing-box (outbound «web» в router/vpn.sh): через что идут сайты
+// Cloudflare и Vercel.
+const webSelector = "http://127.0.0.1:9095/proxies/web"
+
+// webVia пускает сайты Cloudflare и Vercel через VPN, а если он лёг, напрямую: часть из них
+// открывается и так. Старый конфиг sing-box без переключателя - не ошибка.
+func webVia(ctx context.Context, vpnOK bool) error {
+	via := "direct"
+	if vpnOK {
+		via = "vpn"
+	}
+	cl := &http.Client{Timeout: 5 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, webSelector, strings.NewReader(`{"name":"`+via+`"}`))
+	if err != nil {
+		return err
+	}
+	resp, err := cl.Do(req)
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return nil
 }
 
 // traceVia делает GET https://1.1.1.1/cdn-cgi/trace через прокси и достаёт ip= и colo=.
