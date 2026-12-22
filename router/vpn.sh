@@ -5,7 +5,7 @@
 # с обходом ztune. Остальные Wi-Fi и провод остаются в обычной сети, через VPN там идут только LAN_DOMAINS
 # и WEB_CIDR.
 #
-#   sh vpn.sh import   # прочитать ссылку vless://…security=reality… со stdin и записать vpn.env
+#   sh vpn.sh import   # спросить ссылку от VPN (подписка https://… или vless://…) и записать vpn.env
 #   sh vpn.sh up       # настроить (можно повторять)
 #   sh vpn.sh down     # вернуть Wi-Fi в обычную сеть и выключить sing-box
 #   sh vpn.sh lists    # обновить списки заблокированного (cron, 04:40)
@@ -68,6 +68,7 @@ WEB_CIDR="173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.
 WEBTABLE=121
 # свои сайты из админки, строка «домен сеть»: all - все сети, vpn - только VPN-Wi-Fi, lan - только обычная сеть
 SITES=/etc/ztune/vpn-sites.txt
+FLOW=xtls-rprx-vision # в старых vpn.env его нет
 # настройки из vpn.env перекрывают умолчания выше
 [ -r "$ENV" ] && . "$ENV"
 
@@ -160,7 +161,7 @@ gen() {
   }],
   "outbounds": [
     {"type": "vless", "tag": "vpn", "server": "$SERVER", "server_port": $PORT,
-     "uuid": "$UUID", "flow": "xtls-rprx-vision",
+     "uuid": "$UUID", "flow": "$FLOW",
      "tls": {"enabled": true, "server_name": "$SNI",
              "utls": {"enabled": true, "fingerprint": "chrome"},
              "reality": {"enabled": true, "public_key": "$PUB", "short_id": "$SID"}}},
@@ -291,7 +292,7 @@ sites() {
 }
 
 up() {
-	[ -r "$ENV" ] || { echo "нет $ENV (сделай: sh vpn.sh import < ссылка)"; exit 1; }
+	[ -r "$ENV" ] || { echo "нет $ENV (сначала: sh /etc/ztune/vpn.sh import)"; exit 1; }
 	uci -q get wireless.$RADIO >/dev/null || { echo "нет точки доступа wireless.$RADIO, укажи RADIO= в $ENV"; exit 1; }
 	LAN=$(uci -q get network.lan.ipaddr); LAN=${LAN%%/*}
 	case "$LAN" in "$NET".*) echo "lan $LAN совпадает с NET=$NET, укажи другой NET= в $ENV"; exit 1 ;; esac
@@ -408,32 +409,103 @@ status() {
 	echo "через VPN в обычной сети: доменов $n, tiktok.com → $(nslookup -type=a tiktok.com 127.0.0.1 2>/dev/null | sed -n 's/^Address: //p' | tail -1)"
 }
 
-# import разбирает vless://UUID@HOST:PORT?security=reality&pbk=…&sid=…&sni=…#имя со stdin.
-# Ссылку не печатаем и не передаём аргументом (попала бы в историю и ps).
+# par достаёт параметр $2 из ссылки vless:// $1
+par() { q=${1%%#*}; echo "&${q#*\?}" | tr '&' '\n' | sed -n "s/^$2=//p" | head -1 | sed 's/%2F/\//g; s/%3D/=/g; s/%2B/+/g'; }
+
+# fits: подходит ли ссылка $1 нашему sing-box (VLESS + Reality по TCP). Заглушки вида 0.0.0.0 сервер подписки
+# отдаёт вместо серверов, когда не признал приложение
+fits() {
+	case "$1" in vless://*) ;; *) return 1 ;; esac
+	case "$1" in *@0.0.0.0:* | *@127.* | *@localhost:*) return 1 ;; esac
+	[ "$(par "$1" security)" = reality ] || return 1
+	case "$(par "$1" type)" in "" | tcp | raw) ;; *) return 1 ;; esac
+	case "$(par "$1" flow)" in "" | xtls-rprx-vision) ;; *) return 1 ;; esac
+	case "$(par "$1" encryption)" in "" | none) ;; *) return 1 ;; esac
+}
+
+# link_name: имя сервера из ссылки (после #), без управляющих символов
+link_name() {
+	case "$1" in *'#'*) ;; *) echo "без имени"; return ;; esac
+	printf '%b' "$(echo "${1#*#}" | sed 's/\\//g; s/%/\\x/g')" | tr -d '\000-\037\177'
+	echo
+}
+
+# sub_links скачивает подписку $1 и печатает ссылки из неё по одной в строке (тело бывает в base64 и открытым текстом).
+# Адрес секретный, поэтому в curl идёт через stdin, а не аргументом.
+sub_links() {
+	case "$1" in *[\"\\]* | *' '*) return 1 ;; esac
+	b=$(printf 'url = "%s"\n' "$1" | curl -fsSL -m 30 --max-filesize 1048576 --proto '=https,http' -A router-daemon -K - 2>/dev/null) || return 1
+	case "$b" in
+	*://*) ;;
+	*) b=$(printf '%s' "$b" | tr -d '\r\n ' | tr -- '-_' '+/' |
+		ucode -e 'import { stdin } from "fs"; let s = stdin.read("all"); while (length(s) % 4) s += "="; print(b64dec(s) ?? "");') ;;
+	esac
+	printf '%s\n' "$b" | tr -d '\r' | grep -E '^[a-z0-9]+://' || true
+}
+
+# import берёт со stdin ссылку-подписку https://… (её дают VPN-боты) или одну vless://…, проверяет и пишет vpn.env.
+# Серверов несколько - спрашивает номер. Ссылку не печатаем и не передаём аргументом (попала бы в историю и ps).
 import_link() {
+	echo "Вставь ссылку от VPN (https://... или vless://...) и нажми Enter:"
 	read -r L || true
-	case "$L" in vless://*) ;; *) echo "нужна ссылка vless:// на stdin"; exit 1 ;; esac
-	L=${L#vless://}; L=${L%%#*}
-	q=${L#*\?}; hp=${L%%\?*}
+	L=$(printf '%s' "$L" | tr -d '\r\t ')
+	case "$L" in
+	vless://*) all=$L ;;
+	https://* | http://*)
+		all=$(sub_links "$L") || { echo "!! не скачал подписку: ссылка неверная, устарела или её сайт не открывается с роутера"; exit 1; } ;;
+	happ://* | incy://*)
+		echo "!! это ссылка только для приложения, адрес в ней скрыт. Попроси у бота или поддержки VPN обычную ссылку-подписку"
+		echo "   (начинается с https://) или ключ vless:// для роутера"
+		exit 1 ;;
+	*) echo "!! нужна ссылка, которая начинается с https:// или vless://"; exit 1 ;;
+	esac
+	total=0; good=0; list=""
+	while read -r l; do
+		[ -n "$l" ] || continue
+		total=$((total + 1))
+		fits "$l" || continue
+		good=$((good + 1)); list="$list$l
+"
+	done <<EOF
+$all
+EOF
+	if [ $good = 0 ]; then
+		echo "!! подходящих серверов нет (всего в ссылке: $total). Роутеру нужен VLESS + Reality по TCP."
+		echo "   Если в приложении серверы есть, VPN может быть привязан к устройству (HWID) или работать по другому протоколу."
+		echo "   Напиши в поддержку VPN: «нужен ключ VLESS Reality TCP для роутера»"
+		exit 1
+	fi
+	N=1
+	if [ $good -gt 1 ]; then
+		echo "Подходят серверы:"
+		n=0
+		printf '%s' "$list" | while read -r l; do n=$((n + 1)); echo "  $n. $(link_name "$l")"; done
+		echo "Напиши номер (лучше страна, где работают нейросети, не Россия) и нажми Enter:"
+		read -r N || N=1
+		case "$N" in "" | *[!0-9]*) echo "!! нужен номер от 1 до $good"; exit 1 ;; esac
+		[ "$N" -ge 1 ] && [ "$N" -le $good ] || { echo "!! нужен номер от 1 до $good"; exit 1; }
+	fi
+	L=$(printf '%s' "$list" | sed -n "${N}p")
+	hp=${L#vless://}; hp=${hp%%#*}; hp=${hp%%\?*}; hp=${hp%/}
 	UUID=${hp%%@*}; hp=${hp#*@}; SERVER=${hp%:*}; PORT=${hp##*:}
 	SERVER=${SERVER#[}; SERVER=${SERVER%]}
-	p() { echo "&$q" | tr '&' '\n' | sed -n "s/^$1=//p" | head -1 | sed 's/%2F/\//g; s/%3D/=/g; s/%2B/+/g'; }
-	[ "$(p security)" = reality ] || { echo "поддерживается только security=reality"; exit 1; }
-	PUB=$(p pbk); SID=$(p sid); SNI=$(p sni)
-	f=$(p flow); [ -z "$f" ] || [ "$f" = xtls-rprx-vision ] || echo "!! flow=$f, sing-box настроен на xtls-rprx-vision"
+	PUB=$(par "$L" pbk); SID=$(par "$L" sid); SNI=$(par "$L" sni); FLOW=$(par "$L" flow)
 	for v in SERVER PORT SNI PUB UUID; do
 		eval "[ -n \"\$$v\" ]" || { echo "в ссылке нет $v"; exit 1; }
 	done
+	# vpn.env потом выполняется как скрипт, поэтому чужое сюда пускаем только из безопасных символов
+	case "$SERVER$PORT$SNI$PUB$UUID$SID" in *[!A-Za-z0-9.:_=+/-]*) echo "!! в ссылке странные символы, не беру"; exit 1 ;; esac
+	case "$PORT" in *[!0-9]*) echo "!! неверный порт в ссылке"; exit 1 ;; esac
 	umask 077
 	mkdir -p "$(dirname "$ENV")"
 	keep=$(grep -E '^(NET|RADIO|EXTRA|LAN_DOMAINS|WEB_CIDR)=' "$ENV" 2>/dev/null || true)
 	{
 		echo "SERVER=$SERVER"; echo "PORT=$PORT"; echo "SNI=$SNI"
-		echo "PUB=$PUB"; echo "UUID=$UUID"; echo "SID=$SID"
+		echo "PUB=$PUB"; echo "UUID=$UUID"; echo "SID=$SID"; echo "FLOW=$FLOW"
 		[ -n "$keep" ] && echo "$keep"
 	} > "$ENV"
 	chmod 600 "$ENV"
-	echo "записал $ENV (сервер $SERVER:$PORT), дальше: sh vpn.sh up"
+	echo "готово, сервер записан. Дальше: sh /etc/ztune/vpn.sh up"
 }
 
 case "$1" in

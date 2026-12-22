@@ -13,7 +13,8 @@
 ## Частые вопросы
 
 - Какой роутер нужен? С поддержкой OpenWrt 24.10 или новее, от 128 МБ ОЗУ, с VPN от 256 МБ. Проверено на Cudy WR3000S v1. На Keenetic не ставится.
-- Нужен ли VPN? Для YouTube, Discord, Telegram, Instagram и Pinterest нет. Для TikTok, ChatGPT, Spotify и 1080p на Twitch нужен свой сервер VLESS + Reality, в комплект он не входит.
+- Нужен ли VPN? Для YouTube, Discord, Telegram, Instagram и Pinterest нет. Для нейросетей (ChatGPT, Claude, Gemini), TikTok, Spotify и 1080p на Twitch нужен, в комплект не входит.
+- Какой VPN подойдёт? Обычно тот, что уже куплен в Telegram-боте для Happ или INCY: роутер принимает ссылку-подписку https:// или ключ vless://. Протокол нужен VLESS + Reality по TCP, роутер проверит сам.
 - Нужно ли ставить что-то на телефон или телевизор? Нет, обход работает на роутере.
 - Можно ли без роутера? Да, на Windows: скрипт подбирает стратегии YouTube и Discord и собирает батник для Flowseal zapret-discord-youtube.
 - Как открыть сайт, которого нет в списках? Вставить ссылку в админке или прислать её боту и выбрать Wi-Fi. Сайт пойдёт через VPN.

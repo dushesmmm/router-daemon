@@ -83,13 +83,14 @@ powershell -ExecutionPolicy Bypass -File windows\make-bat.ps1 -Flowseal "C:\zapr
 </details>
 
 <details>
-<summary>Подключить VPN для TikTok, ChatGPT и других</summary>
+<summary>Подключить VPN для нейросетей, TikTok и Spotify</summary>
 
 ```
 Вот проект: https://github.com/dushesmmm/router-daemon
 Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-daemon/main/CHAT.md
-Router-daemon уже стоит. Помоги подключить мой VPN, ссылка vless:// у меня есть.
-В чат я её не пришлю, скажи, куда вставить на роутере.
+Router-daemon уже стоит. Помоги подключить к нему мой VPN, он у меня из Telegram-бота
+и открыт в Happ (или INCY, или другом приложении). Скажи, где взять ссылку и куда вставить на роутере,
+в чат я её не пришлю.
 ```
 
 </details>
@@ -200,7 +201,24 @@ Steam: сами игры и обновления качаются без обх�
 
 ## Сайты через VPN
 
-Работает, если настроен VPN (`/etc/ztune/vpn.sh`, поможет агент).
+### Какой VPN подойдёт
+
+Скорее всего, тот, что у тебя уже есть: из Telegram-бота, который ты открываешь в Happ, INCY или похожем приложении.
+YouTube, Discord, Telegram, Instagram и Pinterest работают без VPN, он нужен для нейросетей, TikTok, Spotify и 1080p на Twitch.
+
+1. В боте, где брал VPN, скопируй ссылку на подписку: она начинается с `https://` или `vless://`. Никому её не показывай.
+2. На роутере запусти и вставь её, потом выбери сервер из списка:
+
+   ```sh
+   sh /etc/ztune/vpn.sh import
+   sh /etc/ztune/vpn.sh up
+   ```
+
+Роутер сам проверит, подходит ли VPN. Нужен протокол VLESS + Reality по TCP, он у большинства таких ботов. Не подошёл или ссылка
+начинается с `happ://crypt`: напиши в поддержку бота «дайте ключ VLESS Reality для роутера». В лимите устройств
+роутер занимает одно место, а через него идёт весь дом.
+
+### Что идёт через VPN
 
 Через VPN во всех сетях роутера уже идут:
 
