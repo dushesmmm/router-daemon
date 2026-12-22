@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"ztune/internal/config"
 	"ztune/internal/notify"
+	"ztune/internal/sitefix"
 	"ztune/internal/sysinfo"
 	"ztune/internal/tgrelay"
 	"ztune/internal/tune"
@@ -21,7 +23,7 @@ var botCommands = []notify.Command{
 	{Name: "check", Help: "проверить всё сейчас"},
 	{Name: "tune", Help: "подобрать: /tune discord (20 мин) или /tune для всех"},
 	{Name: "rollback", Help: "вернуть прошлую стратегию: /rollback discord"},
-	{Name: "site", Help: "сайты через VPN: список, а добавить - просто пришли ссылку"},
+	{Name: "site", Help: "твои сайты: список, а починить новый - просто пришли ссылку"},
 	{Name: "vpn", Help: "проверить туннель VPN-подсети"},
 	{Name: "update", Help: "обновить zapret2, блобы, списки"},
 	{Name: "log", Help: "последние события"},
@@ -41,6 +43,8 @@ type botDeps struct {
 	send     func(string)
 	sys      sysinfo.Sampler
 	sites    *vpnsites.Store
+	fixer    *sitefix.Fixer
+	near     sync.Map // домен → недоступные соседи для кнопки «Починить все»
 }
 
 // bg запускает долгую операцию, если ничего другого не идёт.
@@ -59,10 +63,7 @@ func (b *botDeps) bg(what string, f func()) string {
 func (b *botDeps) handle(ctx context.Context, cmd string, args []string) notify.Reply {
 	switch cmd {
 	case "site", notify.TextCmd, notify.ButtonCmd:
-		if !b.env.VPNConfigured() {
-			return notify.Text("Сайты через VPN не настроены: сначала нужен свой VPN на роутере.")
-		}
-		s := siteBot{store: b.sites, log: b.env.Log,
+		s := siteBot{store: b.sites, log: b.env.Log, fix: b.fixer.Fix, send: b.send, near: &b.near, hasVPN: b.env.VPNConfigured(),
 			probe: func(ctx context.Context, d string) (int, error) { return vpnsites.Probe(ctx, b.c.VPNCheckProxy, d) }}
 		s.vpn, s.lan = vpnsites.SSIDs()
 		return s.handle(ctx, cmd, args)
@@ -83,7 +84,7 @@ func (b *botDeps) command(ctx context.Context, cmd string, args []string) string
 		for _, c := range botCommands {
 			fmt.Fprintf(&sb, "/%s - %s\n", c.Name, c.Help)
 		}
-		sb.WriteString("\nНе открывается сайт? Пришли ссылку на него, пущу через VPN.\n")
+		sb.WriteString("\nНе открывается сайт? Пришли ссылку на него, сам найду, как открыть.\n")
 		sb.WriteString("\nСервисы: " + strings.Join(cats, ", "))
 		return sb.String()
 	case "status":

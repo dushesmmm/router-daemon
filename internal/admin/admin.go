@@ -19,6 +19,7 @@ import (
 
 	"ztune/internal/config"
 	"ztune/internal/flowseal"
+	"ztune/internal/sitefix"
 	"ztune/internal/sysinfo"
 	"ztune/internal/tgrelay"
 	"ztune/internal/tune"
@@ -52,7 +53,8 @@ type Server struct {
 	CfgPath  string // куда сохранять настройки из админки
 	Restart  func() // перезапуск демона после смены настроек (procd поднимет заново)
 
-	Sites *vpnsites.Store // свои сайты через VPN
+	Sites *vpnsites.Store // свои сайты: через VPN и на обходе
+	Fixer *sitefix.Fixer  // «сайт не открывается»
 
 	sys sysinfo.Sampler
 }
@@ -83,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/vpn-check", s.vpnCheck)
 	mux.HandleFunc("GET /api/vpn-sites", s.getSites)
 	mux.HandleFunc("POST /api/vpn-sites", s.addSite)
+	mux.HandleFunc("POST /api/site-fix", s.fixSite)
 	mux.HandleFunc("DELETE /api/vpn-sites/{domain}", s.delSite)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
@@ -289,17 +292,13 @@ func (s *Server) vpnCheck(w http.ResponseWriter, r *http.Request) {
 func (s *Server) sitesReady() bool { return s.Sites != nil && s.Env.VPNConfigured() }
 
 func (s *Server) getSites(w http.ResponseWriter, r *http.Request) {
-	if !s.sitesReady() {
-		writeJSON(w, map[string]any{"enabled": false})
-		return
-	}
 	l, err := s.Sites.List()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	vpn, lan := vpnsites.SSIDs()
-	writeJSON(w, map[string]any{"enabled": true, "sites": l, "vpn_wifi": vpn, "lan_wifi": lan})
+	writeJSON(w, map[string]any{"vpn": s.sitesReady(), "sites": l, "bypass": s.Sites.Bypass(), "vpn_wifi": vpn, "lan_wifi": lan})
 }
 
 // addSite добавляет сайт из ссылки (или меняет ему сеть) и сразу пробует открыть его через VPN.
@@ -335,19 +334,38 @@ func (s *Server) addSite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-func (s *Server) delSite(w http.ResponseWriter, r *http.Request) {
-	if !s.sitesReady() {
-		http.Error(w, "VPN не настроен", http.StatusConflict)
+// fixSite - «сайт не открывается»: проверить, найти путь, включить, показать недоступных соседей.
+func (s *Server) fixSite(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Link, Scope string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	rep, err := s.Fixer.Fix(ctx, in.Link, in.Scope)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{"report": rep, "text": rep.Text(), "share": rep.ShareURL()})
+}
+
+func (s *Server) delSite(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	d := r.PathValue("domain")
-	if err := s.Sites.Remove(ctx, d); err != nil {
+	if s.sitesReady() {
+		if err := s.Sites.Remove(ctx, d); err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+	}
+	if err := s.Sites.RemoveBypass(d); err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	s.Env.Log("info", "сайт %s больше не идёт через VPN", d)
+	s.Env.Log("info", "сайт %s убран из списка", d)
 	writeJSON(w, map[string]string{"ok": "убрал " + d})
 }
 

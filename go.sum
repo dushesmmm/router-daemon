@@ -1,2 +1,4 @@
+go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
+go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 golang.org/x/crypto/x509roots/fallback v0.0.0-20261215175312-e3d827ec6894 h1:+ND41XFJboqalmklChflAozhMjdgbY5S3NxPGNULclM=
 golang.org/x/crypto/x509roots/fallback v0.0.0-20261215175312-e3d827ec6894/go.mod h1:HPze8vhfG6fO06AM+VSvxRm4E3+5Yk375mgrJ5M2z1E=

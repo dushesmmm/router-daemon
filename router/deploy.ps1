@@ -39,4 +39,5 @@ Get-ChildItem $stage -Recurse -Include *.sh, *.init | ForEach-Object {
 # у dropbear нет sftp, поэтому scp -O (старый протокол)
 ssh "root@$Router" "rm -rf /tmp/ztune-install"
 scp -O -r $stage "root@${Router}:/tmp/"
-ssh "root@$Router" "sh /tmp/ztune-install/install.sh"
+# /tmp у роутера в ОЗУ, поэтому установщик за собой убираем
+ssh "root@$Router" "sh /tmp/ztune-install/install.sh; r=`$?; rm -rf /tmp/ztune-install; exit `$r"

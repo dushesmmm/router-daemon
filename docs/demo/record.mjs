@@ -47,17 +47,28 @@ const state = {
     { time: ago(40), level: "warn", msg: "боевой nfqws2 не был запущен, поднял" },
     { time: ago(12), level: "info", msg: "подмена адресов: i.ytimg.com, cdn.steamusercontent.com" }],
 };
-const sites = { enabled: true, vpn_wifi: ["Дом VPN"], lan_wifi: ["Дом"], sites: [{ domain: "example.org", scope: "all" }] };
+const sites = { vpn: true, vpn_wifi: ["Дом VPN"], lan_wifi: ["Дом"], sites: [{ domain: "example.org", scope: "all" }], bypass: [{ domain: "example.net", scope: "discord" }] };
 const settings = { tune_at: "04:00", tune_budget: "1h15m0s", candidates: 36, tg_relay: true, no_tcp_timestamps: true, notify_chat: "", has_notify_token: true, has_admin_token: true, categories: cats };
 
 const srv = http.createServer((q, r) => {
   const json = v => { r.setHeader("Content-Type", "application/json; charset=utf-8"); r.end(JSON.stringify(v)); };
   if (q.url === "/api/status") return json(state);
   if (q.url === "/api/settings") return json(settings);
+  if (q.url === "/api/site-fix") { // тексты такие же, как в internal/sitefix/text.go
+    let b = "";
+    q.on("data", d => b += d).on("end", () => {
+      const domain = new URL(JSON.parse(b).link).hostname.replace(/^www\./, ""), first = domain === "example.com";
+      sites.bypass.push({ domain, scope: "discord" });
+      setTimeout(() => json({ share: first ? "https://github.com/" : "", report: { domain, way: "bypass", near: first ? [{ domain: "img.example.net", url: "https://img.example.net/1.png" }, { domain: "cdn.example.org", url: "https://cdn.example.org/a.js" }] : [] },
+        text: `${domain} открыл через обход, без VPN. Было так: провайдер рвал связь по имени сайта. Если он был открыт, обнови страницу, иногда нужно подождать минуту.` }), 1200);
+    });
+    return;
+  }
   if (q.url === "/api/vpn-sites" && q.method === "POST") {
     let b = "";
     q.on("data", d => b += d).on("end", () => {
       const { link, scope } = JSON.parse(b), domain = link.replace(/^www\./, "");
+      sites.bypass = sites.bypass.filter(x => x.domain !== domain);
       const old = sites.sites.find(x => x.domain === domain);
       if (old) old.scope = scope; else sites.sites.push({ domain, scope });
       json({ domain, code: 200 });
@@ -65,7 +76,7 @@ const srv = http.createServer((q, r) => {
     return;
   }
   if (q.method === "DELETE") {
-    sites.sites = sites.sites.filter(x => "/api/vpn-sites/" + x.domain !== q.url);
+    for (const k of ["sites", "bypass"]) sites[k] = sites[k].filter(x => "/api/vpn-sites/" + x.domain !== q.url);
     return json({ ok: "убрал" });
   }
   if (q.url === "/api/vpn-sites") return json(sites);
@@ -134,9 +145,11 @@ try {
   await poll();
   await scene("admin", 1800, "И сам включит другую стратегию", { click: nav("rating") });
   await go("rating");
-  await scene("admin", 2600, "Ночью он пробует новые и ведёт рейтинг", { click: nav("vpn") });
+  await scene("admin", 2600, "Ночью он пробует новые и ведёт рейтинг", { click: nav("sites") });
+  await go("sites");
+  await scene("admin", 2400, "Не открывается сайт? Вставь ссылку, роутер найдёт путь", { click: nav("vpn") });
   await go("vpn");
-  await scene("admin", 2400, "Через VPN - TikTok, WhatsApp, нейросети и сайты, которые добавишь сам", { click: nav("telegram") });
+  await scene("admin", 2400, "Через VPN - TikTok, WhatsApp и нейросети", { click: nav("telegram") });
   await go("telegram");
   await scene("admin", 2000, "Telegram работает без прокси в приложениях", { click: nav("lists") });
   await go("lists");
@@ -153,27 +166,29 @@ try {
 
   // как добавить сайт: страница без верхнего блока, чтобы всё помещалось и ничего не прыгало
   state.upgrade = { available: false };
-  sites.sites = [];
-  await view(960, 560);
-  await cdp("Page.navigate", { url: base + "/?site#vpn" });
+  sites.sites = []; sites.bypass = [];
+  await view(960, 640);
+  await cdp("Page.navigate", { url: base + "/?site#sites" });
   await sleep(1200);
-  await js(`const st = document.createElement("style"); st.textContent = "#vpnBox,.sys{display:none!important}#siteMsg{min-height:3.1em!important}"; document.head.append(st)`);
-  await scene("site", 1600, "Сайт не открывается? Добавь его в админке", { click: "#siteLink" });
+  await js(`const st = document.createElement("style"); st.textContent = ".sys{display:none!important}#siteMsg{min-height:4.7em!important}#siteNear{min-height:150px}"; document.head.append(st)`);
+  await scene("site", 1600, "Сайт не открывается? Вставь ссылку", { click: "#siteLink" });
   const link = "https://www.example.com/page";
   for (let n = 1; n <= link.length; n++) {
     await js(`const i = document.getElementById("siteLink"); i.focus(); i.value = ${JSON.stringify(link.slice(0, n))}`);
-    await scene("site", n === link.length ? 700 : 45, "Вставь ссылку", { quick: true, click: n === link.length ? "#siteScope" : null });
+    await scene("site", n === link.length ? 700 : 45, "Вставь ссылку", { quick: true, click: n === link.length ? "#siteAdd" : null });
   }
-  for (const [v, t] of [["vpn", 1000], ["lan", 1000], ["all", 1000]]) {
-    await js(`const s = document.getElementById("siteScope"); s.focus(); s.value = "${v}"`);
-    await scene("site", t, "Выбери Wi-Fi или сразу все сети", { click: v === "all" ? "#siteAdd" : null });
-  }
-  await js(`document.getElementById("siteAdd").click()`); await sleep(700); await open();
-  await scene("site", 2800, "Роутер настроил маршрут и проверил сайт", { click: "[data-site]" });
-  await js(`const s = document.querySelector("[data-site]"); s.value = "lan"; s.dispatchEvent(new Event("change", { bubbles: true }))`); await sleep(700);
-  await scene("site", 1800, "Сеть потом можно поменять", { click: "[data-del]" });
+  await js(`document.getElementById("siteAdd").click()`); await sleep(300); await open();
+  await scene("site", 1500, "Роутер пробует обход, потом VPN");
+  await sleep(1600);
+  await scene("site", 3200, "Нашёл путь и включил сам", { click: "[data-near=all]" });
+  await js(`document.querySelector("[data-near=all]").click()`); await sleep(300);
+  await scene("site", 1200, "Картинки сайта лежат на других адресах - чинит и их");
+  await sleep(3000); await open();
+  await scene("site", 2600, "Картинки сайта лежат на других адресах - чинит и их", { click: "[data-site]" });
+  await js(`const s = document.querySelector("[data-site]"); s.value = "vpn"; s.dispatchEvent(new Event("change", { bubbles: true }))`); await sleep(900);
+  await scene("site", 2000, "Можно переключить на VPN и выбрать Wi-Fi", { click: "[data-del]" });
   await js(`document.querySelector("[data-del]").click()`); await sleep(700);
-  await scene("site", 2200, "Или убрать сайт из списка");
+  await scene("site", 2000, "Или убрать сайт из списка");
 
   // бот: один снимок всей переписки и границы сообщений
   await view(480, 640);
@@ -184,7 +199,7 @@ try {
   writeFileSync(join(out, "bot.png"), Buffer.from(png.data, "base64"));
 
   writeFileSync(join(out, "scenes.json"), JSON.stringify({
-    admin: { size: [1200, 700], scenes: scenes.admin }, site: { size: [960, 560], scenes: scenes.site }, bot: { size: [480, 640], ...bot } }, null, 1));
+    admin: { size: [1200, 700], scenes: scenes.admin }, site: { size: [960, 640], scenes: scenes.site }, bot: { size: [480, 640], ...bot } }, null, 1));
   console.log(`снимков: ${shots + 1}, папка ${out}`);
 } finally {
   await cdp("Browser.close").catch(() => {});

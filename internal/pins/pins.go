@@ -40,7 +40,14 @@ type Group struct {
 	// SNI - имя для рукопожатия вместо www.google.com. Нужно, когда фронтенд не отвечает
 	// на чужое имя (Vercel рвёт TLS). Доступность адреса тогда проверяется по этому же имени.
 	SNI string
+	// IPs - запасные адреса владельца на случай, когда DNS отдаёт только порезанные.
+	// Проверяются после доноров, так же как их адреса.
+	IPs []string
 }
+
+// metaIPs - узлы Meta в разных городах. Любой отдаёт все домены Instagram по Host, а провайдер режет
+// их по одному: 22.12.2026 31.13.72.174 и 157.240.205.174 не отвечали, эти отвечали.
+var metaIPs = []string{"57.144.244.34", "163.70.151.174", "57.144.110.34", "31.13.84.174", "157.240.0.174", "57.144.222.34"}
 
 // Default – известные группы.
 var Default = []Group{
@@ -57,6 +64,18 @@ var Default = []Group{
 		Path:     "/",
 		Domain:   "cdninstagram.com",
 		Category: "instagram",
+		IPs:      metaIPs,
+	},
+	{
+		// Сам Instagram: DNS провайдера по очереди отдаёт узлы разных городов, и часть из них
+		// закрыта по IP. Без User-Agent браузера корень отвечает 400, нам важно, что отвечает.
+		Hosts:    []string{"www.instagram.com", "i.instagram.com"},
+		Donors:   []string{"www.instagram.com", "i.instagram.com", "static.cdninstagram.com"},
+		Path:     "/",
+		Domain:   "instagram.com",
+		Category: "instagram",
+		IPs:      metaIPs,
+		Codes:    []int{400, 404},
 	},
 	{
 		// Мастерская Steam (гайды, моды, превью) лежит на Akamai. DNS провайдера отдаёт узлы
@@ -93,6 +112,11 @@ func For(cats []string) []Group {
 		}
 	}
 	return out
+}
+
+// Has - есть ли у категории домены, которым подменяют адрес.
+func Has(cat string) bool {
+	return slices.ContainsFunc(Default, func(g Group) bool { return g.Category == cat })
 }
 
 // Result – итог проверки одного домена.
@@ -217,6 +241,15 @@ func findDonor(ctx context.Context, d *netx.Dialer, g Group, host string) string
 	if g.Domain != "" {
 		host = g.Hosts[0] // для домена целиком проверяем по первому хосту группы
 	}
+	try := func(ips []string) string {
+		for _, ip := range ips {
+			// донор доступен и отдаёт нужный домен (SNI нейтральный, Host – наш)
+			if reachable(ctx, d, ip, g) && serves(ctx, d, ip, host, g) {
+				return ip
+			}
+		}
+		return ""
+	}
 	for _, dn := range g.Donors {
 		var ips []string
 		var err error
@@ -228,14 +261,11 @@ func findDonor(ctx context.Context, d *netx.Dialer, g Group, host string) string
 		if err != nil {
 			continue
 		}
-		for _, ip := range ips[:min(len(ips), 3)] {
-			// донор доступен и отдаёт нужный домен (SNI нейтральный, Host – наш)
-			if reachable(ctx, d, ip, g) && serves(ctx, d, ip, host, g) {
-				return ip
-			}
+		if ip := try(ips[:min(len(ips), 3)]); ip != "" {
+			return ip
 		}
 	}
-	return ""
+	return try(g.IPs)
 }
 
 // request – HTTPS-запрос к ip с заданными SNI и Host. Возвращает код ответа (0 – не дошли).

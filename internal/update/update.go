@@ -29,6 +29,7 @@ import (
 
 	"ztune/internal/config"
 	"ztune/internal/engine"
+	"ztune/internal/vpnsites"
 )
 
 // Client – HTTP к GitHub.
@@ -341,7 +342,7 @@ func (cl *Client) Lists(ctx context.Context, c config.Config) (int, error) {
 	}
 	user := func(name string) []string {
 		b, _ := os.ReadFile(filepath.Join(c.ListDir, name))
-		return strings.Split(string(b), "\n")
+		return append(strings.Split(string(b), "\n"), vpnsites.BypassFor(c.StateDir, strings.TrimSuffix(name, "-user.txt"))...)
 	}
 	general := remote("list-general.txt")
 	var discordRemote []string

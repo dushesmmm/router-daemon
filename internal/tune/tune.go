@@ -37,6 +37,7 @@ type Env struct {
 
 	busy sync.Mutex // один подбор/переключение за раз
 
+	lastRepin     time.Time            // внеочередная проверка подмен адресов (под busy)
 	lastEmergency map[string]time.Time // когда был экстренный подбор категории (под State.mu)
 }
 

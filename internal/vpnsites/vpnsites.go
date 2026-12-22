@@ -37,12 +37,15 @@ type Site struct {
 type Store struct {
 	Path   string
 	Script string
+	bypass string // bypass-sites.txt («домен категория»)
+	lists  string // каталог хостлистов nfqws2
 	mu     sync.Mutex
 }
 
 // New - список в каталоге состояния ztune.
-func New(stateDir string) *Store {
-	return &Store{Path: filepath.Join(stateDir, "vpn-sites.txt"), Script: filepath.Join(stateDir, "vpn.sh")}
+func New(stateDir, listDir string) *Store {
+	return &Store{Path: filepath.Join(stateDir, "vpn-sites.txt"), Script: filepath.Join(stateDir, "vpn.sh"),
+		bypass: filepath.Join(stateDir, bypassFile), lists: listDir}
 }
 
 // домен из двух и более частей; зона не из одних цифр, поэтому IP сюда не проходит
@@ -99,6 +102,9 @@ func validScope(s string) bool { return s == All || s == VPN || s == LAN }
 func (s *Store) Set(ctx context.Context, domain, scope string) error {
 	if !domainRe.MatchString(domain) || !validScope(scope) {
 		return errors.New("неверный домен или сеть")
+	}
+	if err := s.RemoveBypass(domain); err != nil { // правило у сайта одно
+		return err
 	}
 	return s.change(ctx, func(l []Site) []Site {
 		for i := range l {

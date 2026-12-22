@@ -25,10 +25,12 @@ import (
 	"ztune/internal/engine"
 	"ztune/internal/netx"
 	"ztune/internal/probe"
+	"ztune/internal/sitefix"
 	"ztune/internal/strategy"
 	"ztune/internal/tgrelay"
 	"ztune/internal/tune"
 	"ztune/internal/update"
+	"ztune/internal/vpnimport"
 	"ztune/internal/vpnsites"
 )
 
@@ -49,6 +51,7 @@ const usage = `ztune – обход DPI с автоподбором страте
   ztune tg-selftest                    проверить Telegram-ретранслятор (рукопожатие с DC через WS)
   ztune pins [--hosts]                 найти домены, которые режутся по IP, и подменить адрес
                                        (--hosts: записать подмены в hosts Windows, нужны права админа)
+  ztune site <ссылка> [all|vpn|lan]    сайт не открывается: проверить, найти путь (обход или VPN) и включить
   ztune trace <url> [N]                время по шагам запроса через боевой путь
   ztune vpn                            проверить туннель VPN-подсети (выходной IP)
   ztune bat [--out файл]               собрать батник для Flowseal (ПК) из лучших подобранных стратегий
@@ -112,10 +115,18 @@ func main() {
 		err = cmdPins(ctx, c, args[1:])
 	case "trace":
 		err = cmdTrace(ctx, c, args[1:])
+	case "site":
+		err = cmdSite(ctx, c, args[1:])
 	case "gencheck":
 		err = cmdGenCheck(c, args[1:])
 	case "bat":
 		err = cmdBat(c, args[1:])
+	case "vpn-import": // из vpn.sh import: ссылка на stdin
+		p := c.VPNEnv
+		if len(args) > 1 {
+			p = args[1]
+		}
+		err = vpnimport.Run(ctx, os.Stdin, os.Stdout, p, &http.Client{Timeout: 30 * time.Second})
 	case "vpn":
 		var env *tune.Env
 		if env, err = loadEnv(c); err == nil {
@@ -595,9 +606,10 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 	busy := &atomic.Bool{}
 	busyWhat := &atomic.Value{}
 	busyWhat.Store("")
-	sites := vpnsites.New(c.StateDir) // один на админку и бота: внутри замок на запись
+	sites := vpnsites.New(c.StateDir, c.ListDir) // один на админку и бота: внутри замок на запись
+	fixer := sitefix.New(env, sites)
 	srv := &admin.Server{Cfg: c, Env: env, Relay: relay, Version: version, Started: time.Now(), Busy: busy, BusyWhat: busyWhat,
-		CfgPath: cfgPath, Sites: sites,
+		CfgPath: cfgPath, Sites: sites, Fixer: fixer,
 		Restart: func() {
 			env.Log("info", "настройки изменены из админки, перезапуск")
 			_ = env.State.Save()
@@ -613,7 +625,7 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 			CheckVPN: func(ctx context.Context) tune.VPNHealth { return env.CheckVPN(ctx) },
 		}}
 	if tgBot != nil {
-		bd := &botDeps{env: env, c: c, relay: relay, busy: busy, busyWhat: busyWhat, sites: sites,
+		bd := &botDeps{env: env, c: c, relay: relay, busy: busy, busyWhat: busyWhat, sites: sites, fixer: fixer,
 			tuneFn:  func(cat string, min int) string { return tuneNow(ctx, env, c, cat, min) },
 			update:  func() { runUpdates(ctx, env, relay, "all") },
 			upgrade: func() { runUpdates(ctx, env, relay, "self") },

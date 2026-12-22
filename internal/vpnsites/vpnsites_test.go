@@ -31,7 +31,7 @@ func TestDomain(t *testing.T) {
 
 func TestStore(t *testing.T) {
 	dir := t.TempDir()
-	s := New(dir)
+	s := New(dir, dir)
 	ctx := context.Background()
 	script := func(body string) {
 		if err := os.WriteFile(filepath.Join(dir, "vpn.sh"), []byte(body), 0o755); err != nil {
@@ -73,5 +73,35 @@ func TestParseSSIDs(t *testing.T) {
 	vpn, lan := parseSSIDs("wireless.default_radio0=wifi-iface\nwireless.default_radio0.network='vpnlan'\nwireless.default_radio0.ssid='ком'\nwireless.default_radio1.ssid='ком 5г'\nwireless.default_radio1.network='lan'\n")
 	if !slices.Equal(vpn, []string{"ком"}) || !slices.Equal(lan, []string{"ком 5г"}) {
 		t.Fatal(vpn, lan)
+	}
+}
+
+func TestBypass(t *testing.T) {
+	dir := t.TempDir()
+	list := filepath.Join(dir, "general.txt")
+	if err := os.WriteFile(list, []byte("old.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := New(dir, dir)
+	if err := s.AddBypass("a.com", "discord"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddBypass("a.com", "discord"); err != nil { // второй раз не дублирует
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(list); string(b) != "old.com\na.com\n" {
+		t.Fatalf("%q", b)
+	}
+	if got := BypassFor(dir, "general"); !slices.Equal(got, []string{"a.com"}) || len(BypassFor(dir, "youtube")) != 0 {
+		t.Fatal(got)
+	}
+	if err := s.RemoveBypass("a.com"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(list); string(b) != "old.com\n" || len(s.Bypass()) != 0 {
+		t.Fatalf("%q", b)
+	}
+	if err := s.AddBypass("b.com", "нет-такой"); err == nil {
+		t.Fatal("нужна ошибка")
 	}
 }

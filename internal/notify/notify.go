@@ -109,7 +109,8 @@ func (t *Telegram) send(ctx context.Context, text string) error {
 // Button - кнопка под сообщением. Data возвращается в Handler, Telegram пускает не больше 64 байт.
 type Button struct {
 	Text string `json:"text"`
-	Data string `json:"callback_data"`
+	Data string `json:"callback_data,omitempty"`
+	URL  string `json:"url,omitempty"` // вместо Data: открыть ссылку
 }
 
 // Reply - ответ бота. Buttons - ряды кнопок.

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"ztune/internal/engine"
+	"ztune/internal/pins"
 	"ztune/internal/probe"
 	"ztune/internal/strategy"
 )
@@ -56,6 +58,10 @@ func (e *Env) Watch(ctx context.Context) {
 	var emergency []string
 	for _, cat := range cats {
 		score, res := e.CheckProd(ctx, cat)
+		// DNS мог перейти на адрес, который закрыт по IP: стратегией это не лечится, нужен другой адрес
+		if score < 0.75 && e.repin(ctx, cat) {
+			score, res = e.CheckProd(ctx, cat)
+		}
 		allSkipped := true
 		for _, r := range res {
 			if !r.Skipped {
@@ -112,6 +118,20 @@ func (e *Env) Watch(ctx context.Context) {
 		e.emergencyTune(ctx, cat)
 		_ = e.State.Save()
 	}
+}
+
+// repinEvery - не чаще одной внеочередной проверки адресов.
+const repinEvery = 10 * time.Minute
+
+// repin внеочередно проверяет адреса упавшей категории. true - подмены поменялись, пробу стоит повторить.
+func (e *Env) repin(ctx context.Context, cat string) bool {
+	if !pins.Has(cat) || time.Since(e.lastRepin) < repinEvery {
+		return false
+	}
+	e.lastRepin = time.Now()
+	before := e.State.Snapshot().Pins
+	e.RefreshPins(ctx)
+	return !maps.Equal(before, e.State.Snapshot().Pins)
 }
 
 // emergencyEvery – не чаще одного экстренного подбора на категорию: если сервис режут

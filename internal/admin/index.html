@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Router daemon</title>
 <meta name="claude:search" content="Локальная админка роутера с обходом блокировок. Показывает, работают ли YouTube, Discord, Instagram и другие сервисы, состояние VPN и Telegram, рейтинг стратегий nfqws2, журнал и настройки. Строгая газетная подача: крупный вывод сверху, ключевые цифры, разделы на линейках.">
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2032%2032%22%3E%3Crect%20width=%2232%22%20height=%2232%22%20rx=%227%22%20fill=%22%23e3120b%22/%3E%3Cg%20fill=%22none%22%20stroke=%22%23fff%22%20stroke-width=%222.6%22%20stroke-linecap=%22round%22%3E%3Cpath%20d=%22M9.5%2010.5a9.2%209.2%200%200%201%2013%200M12.7%2014a4.7%204.7%200%200%201%206.6%200%22/%3E%3C/g%3E%3Crect%20x=%225.5%22%20y=%2218%22%20width=%2221%22%20height=%228%22%20rx=%222.4%22%20fill=%22%23fff%22/%3E%3Ccircle%20cx=%2210.5%22%20cy=%2222%22%20r=%221.5%22%20fill=%22%23e3120b%22/%3E%3Ccircle%20cx=%2215%22%20cy=%2222%22%20r=%221.5%22%20fill=%22%23e3120b%22/%3E%3C/svg%3E">
 <style>
 :root{color-scheme:light dark;
   --bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e9eef1);--mute:light-dark(#5d6670,#93a3ad);
@@ -92,6 +92,7 @@ textarea{min-height:200px;font:14px/1.5 var(--mono)}
   <nav class="nav" id="nav">
     <a href="#overview" data-p="overview">Обзор</a>
     <a href="#rating" data-p="rating">Стратегии</a>
+    <a href="#sites" data-p="sites">Сайты</a>
     <a href="#vpn" data-p="vpn">VPN</a>
     <a href="#telegram" data-p="telegram">Telegram</a>
     <a href="#lists" data-p="lists">Свои домены</a>
@@ -128,23 +129,27 @@ textarea{min-height:200px;font:14px/1.5 var(--mono)}
   <div class="panel"><h3>Последний подбор</h3><div id="report" class="small" style="white-space:pre-wrap;margin-top:6px"></div></div>
 </section>
 
+<section class="page" id="p-sites">
+  <h2>Сайты</h2>
+  <p class="lead">Вставь ссылку на то, что не открывается. Роутер проверит сайт, попробует обход, потом VPN, и включит то, что сработало.</p>
+  <div class="panel">
+    <form class="add" id="siteForm">
+      <div><label for="siteLink">Ссылка или домен</label><input id="siteLink" placeholder="https://example.com/page" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div id="scopeBox" hidden><label for="siteScope">В какой сети</label><select id="siteScope"></select></div>
+      <button class="go" id="siteAdd">Добавить</button>
+    </form>
+    <p id="siteMsg" role="status" style="min-height:1.6em;margin:10px 0"></p>
+    <div id="siteNear"></div>
+    <table class="stack"><thead><tr><th>Сайт</th><th>Как открывается</th><th></th></tr></thead><tbody id="siteList"></tbody></table>
+    <p class="small" style="margin:12px 0 0">Поддомены захватываются сами. Обход работает сразу во всех сетях, у VPN сеть можно выбрать.</p>
+  </div>
+</section>
+
 <section class="page" id="p-vpn">
   <h2>VPN-подсеть</h2>
   <p class="lead">Отдельный Wi-Fi, где заблокированное по IP идёт через твой VPN. Роутер раз в 5 минут проверяет туннель
     и пишет в бота, если он лёг или сменился выходной IP.</p>
   <div class="panel" id="vpnBox"></div>
-  <div class="panel" id="sitesBox" hidden>
-    <h3>Свои сайты через VPN</h3>
-    <p class="small" style="margin:4px 0 0">Вставь ссылку на сайт, который не открывается, и выбери Wi-Fi. Поддомены захватываются сами.
-      Если сайт открылся наполовину, добавь и домен, с которого он берёт картинки или видео.</p>
-    <form class="add" id="siteForm">
-      <div><label for="siteLink">Ссылка или домен</label><input id="siteLink" placeholder="https://example.com/page" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-      <div><label for="siteScope">Где пускать через VPN</label><select id="siteScope"></select></div>
-      <button class="go" id="siteAdd">Добавить</button>
-    </form>
-    <p id="siteMsg" role="status" style="min-height:1.6em;margin:10px 0"></p>
-    <table class="stack"><thead><tr><th>Сайт</th><th>Где через VPN</th><th></th></tr></thead><tbody id="siteList"></tbody></table>
-  </div>
 </section>
 
 <section class="page" id="p-telegram">
@@ -206,7 +211,7 @@ const DESC = { youtube: "сайт, плеер, превью, видео с кэ�
   pinterest: "сайт и картинки", instagram: "сайт и CDN", whatsapp: "сайт и web-версия", steam: "мастерская: гайды, моды, превью",
   "discord-voice": "голосовой сервер по UDP", quic: "HTTP/3; при отказе браузеры сами уходят на TCP" };
 const OPTIONAL = ["pinterest", "instagram", "whatsapp", "steam"];
-const PAGES = ["overview", "rating", "vpn", "telegram", "lists", "settings", "log"];
+const PAGES = ["overview", "rating", "sites", "vpn", "telegram", "lists", "settings", "log"];
 const LISTS = ["general-user.txt", "youtube-user.txt", "discord-user.txt", "pinterest-user.txt", "instagram-user.txt", "whatsapp-user.txt", "steam-user.txt"];
 let state = null, cat = "youtube", list = LISTS[0], settingsLoaded = false;
 const $ = id => document.getElementById(id);
@@ -262,49 +267,93 @@ window.vpnCheck = async () => {
   try { const h = await api("POST", "/api/vpn-check"); toast(h.ok ? "VPN работает, выход " + h.ip : "VPN не отвечает: " + (h.detail || "")); } catch (e) { toast(e.message); }
   load();
 };
-// свои сайты через VPN
+// свои сайты
 let sites = {};
 const scopes = () => {
   const n = (l, d) => (l || []).length ? l.map(x => `«${x}»`).join(", ") : d;
   return { all: "Во всех сетях", vpn: "Только " + n(sites.vpn_wifi, "VPN-Wi-Fi"), lan: "Только " + n(sites.lan_wifi, "обычная сеть") + " и провод" };
 };
-const scopeOpts = cur => Object.entries(scopes()).map(([k, t]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(t)}</option>`).join("");
+const scopeOpts = (cur, pre = "") => Object.entries(scopes()).map(([k, t]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(pre ? pre + t.toLowerCase().replace(/«.*»/, m => t.match(/«.*»/)[0]) : t)}</option>`).join("");
 function siteMsg(text, cls) { $("siteMsg").textContent = text; $("siteMsg").className = cls || ""; }
 async function loadSites() {
   try { sites = await api("GET", "/api/vpn-sites"); } catch (e) { toast(e.message); return; }
-  $("sitesBox").hidden = !sites.enabled;
-  if (!sites.enabled) return;
+  $("scopeBox").hidden = !sites.vpn;
   $("siteScope").innerHTML = scopeOpts($("siteScope").value || "all");
-  $("siteList").innerHTML = (sites.sites || []).map(x => `<tr>
-      <td><a href="https://${esc(x.domain)}/" target="_blank" rel="noopener noreferrer" style="color:inherit;overflow-wrap:anywhere">${esc(x.domain)}</a></td>
-      <td><select data-site="${esc(x.domain)}" aria-label="Где пускать ${esc(x.domain)} через VPN">${scopeOpts(x.scope)}</select></td>
-      <td><button type="button" data-del="${esc(x.domain)}">Убрать</button></td></tr>`).join("")
-    || `<tr><td colspan="3" class="small">Пока пусто. TikTok, WhatsApp, нейросети, Cloudflare и Vercel уже идут через VPN без этого списка.</td></tr>`;
+  const row = (d, how) => `<tr>
+      <td><a href="https://${esc(d)}/" target="_blank" rel="noopener noreferrer" style="color:inherit;overflow-wrap:anywhere">${esc(d)}</a></td>
+      <td>${how}</td>
+      <td><button type="button" data-del="${esc(d)}">Убрать</button></td></tr>`;
+  const sel = (d, first, cur) => `<select data-site="${esc(d)}" aria-label="Как открывать ${esc(d)}">${first}${scopeOpts(cur, "VPN, ")}</select>`;
+  $("siteList").innerHTML = (sites.sites || []).map(x => row(x.domain, sel(x.domain, "", x.scope))).join("")
+    + (sites.bypass || []).map(x => row(x.domain, sites.vpn ? sel(x.domain, `<option value="" selected disabled>Обход, без VPN</option>`) : "Обход, без VPN")).join("")
+    || `<tr><td colspan="3" class="small">Пока пусто.${sites.vpn ? " TikTok, WhatsApp, нейросети, Cloudflare и Vercel уже идут через VPN без этого списка." : ""}</td></tr>`;
 }
-async function setSite(link, scope) {
-  // URL в браузере переводит кириллические домены в punycode
-  let host = link.trim();
-  try { host = new URL(/:\/\//.test(host) ? host : "https://" + host).hostname || host; } catch { /* ошибку покажет сервер */ }
-  $("siteAdd").disabled = true;
-  siteMsg("Настраиваю и проверяю, до 15 секунд…");
-  try {
-    const r = await api("POST", "/api/vpn-sites", { link: host, scope });
-    if (r.error) siteMsg(`${r.domain} добавлен, но через VPN не ответил: ${r.error}`, "warn");
-    else if (r.code === 403 || r.code === 429 || r.code === 503) siteMsg(`${r.domain} добавлен. Сайт ответил ${r.code}: похоже на проверку «вы не робот», открой его в браузере.`, "warn");
-    else siteMsg(`${r.domain} идёт через VPN, ответ ${r.code}. Если он был открыт, обнови страницу, иногда нужно подождать минуту.`, "ok");
+// URL в браузере переводит кириллические домены в punycode
+function cleanLink(link) {
+  link = link.trim();
+  try { return new URL(/:\/\//.test(link) ? link : "https://" + link).href; } catch { return link; /* ошибку покажет сервер */ }
+}
+async function siteBusy(f) {
+  const b = [$("siteAdd"), ...$("siteNear").querySelectorAll("button")];
+  b.forEach(x => x.disabled = true);
+  try { await f(); } catch (e) { siteMsg(e.message, "bad"); }
+  b.forEach(x => x.disabled = false);
+  loadSites();
+}
+const fixSite = (link, scope) => api("POST", "/api/site-fix", { link: cleanLink(link), scope });
+const wayClass = r => r.report.way === "none" ? "bad" : "ok";
+let near = [], nearScope = "all";
+function showNear() {
+  $("siteNear").innerHTML = near.length ? `<p style="margin:0 0 8px">Сайт берёт картинки или скрипты ещё отсюда, и эти адреса не открываются:</p>
+    ${near.map((n, i) => `<div style="display:flex;gap:10px;align-items:center;margin:6px 0"><span style="overflow-wrap:anywhere">${esc(n.domain)}</span><button type="button" data-near="${i}">Починить</button></div>`).join("")}
+    ${near.length > 1 ? `<button type="button" class="go" data-near="all" style="margin:6px 0 14px">Починить все</button>` : ""}` : "";
+}
+function findSite() {
+  const link = $("siteLink").value, scope = sites.vpn ? $("siteScope").value : "all";
+  near = []; showNear();
+  siteBusy(async () => {
+    siteMsg("Проверяю сайт и ищу, как его открыть. Это до двух минут…");
+    const r = await fixSite(link, scope);
+    siteMsg(r.text, wayClass(r));
+    if (r.share) {
+      const a = document.createElement("a");
+      a.href = r.share; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "Предложить в общий список";
+      a.title = "Откроется заявка на GitHub: домен и что помогло. Она публичная, отправляешь её ты сам.";
+      $("siteMsg").append(" ", a);
+    }
+    near = r.report.near || []; nearScope = scope; showNear();
     $("siteLink").value = "";
-  } catch (e) { siteMsg(e.message, "bad"); }
-  $("siteAdd").disabled = false;
-  loadSites();
+  });
 }
-$("siteForm").addEventListener("submit", e => { e.preventDefault(); setSite($("siteLink").value, $("siteScope").value); });
-$("siteList").addEventListener("change", e => { if (e.target.dataset.site) setSite(e.target.dataset.site, e.target.value); });
-$("siteList").addEventListener("click", async e => {
+$("siteForm").addEventListener("submit", e => { e.preventDefault(); findSite(); });
+$("siteNear").addEventListener("click", e => {
+  const k = e.target.dataset.near;
+  if (k === undefined) return;
+  const todo = k === "all" ? [...near] : [near[k]];
+  siteBusy(async () => {
+    const done = [];
+    for (const n of todo) {
+      siteMsg([...done, `Чиню ${n.domain}…`].join(" "));
+      const r = await fixSite(n.url, nearScope);
+      done.push(r.text);
+      near = near.filter(x => x !== n);
+    }
+    siteMsg(done.join(" "));
+    showNear();
+  });
+});
+$("siteList").addEventListener("change", e => {
+  const d = e.target.dataset.site, scope = e.target.value;
+  if (d) siteBusy(async () => {
+    siteMsg("Настраиваю и проверяю, до 15 секунд…");
+    const r = await api("POST", "/api/vpn-sites", { link: d, scope });
+    if (r.error) siteMsg(`${r.domain} переключён, но через VPN не ответил: ${r.error}`, "warn");
+    else siteMsg(`${r.domain} идёт через VPN, ответ ${r.code}. Если он был открыт, обнови страницу, иногда нужно подождать минуту.`, "ok");
+  });
+});
+$("siteList").addEventListener("click", e => {
   const d = e.target.dataset.del;
-  if (!d) return;
-  e.target.disabled = true;
-  try { await api("DELETE", "/api/vpn-sites/" + encodeURIComponent(d)); siteMsg(`${d} больше не идёт через VPN`); } catch (x) { siteMsg(x.message, "bad"); }
-  loadSites();
+  if (d) siteBusy(async () => { await api("DELETE", "/api/vpn-sites/" + encodeURIComponent(d)); siteMsg(`${d} убран из списка`); });
 });
 window.upgrade = async () => {
   try {
@@ -322,7 +371,7 @@ function page() {
   document.querySelectorAll(".page").forEach(x => x.classList.toggle("on", x.id === "p-" + id));
   document.querySelectorAll(".nav a").forEach(a => a.classList.toggle("on", a.dataset.p === id));
   if (id === "settings" && !settingsLoaded) loadSettings();
-  if (id === "vpn") loadSites();
+  if (id === "sites") loadSites();
 }
 addEventListener("hashchange", page);
 
