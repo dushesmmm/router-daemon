@@ -230,7 +230,7 @@ func (r *Relay) handle(ctx context.Context, client net.Conn) {
 		if r.wsOK.Load() {
 			if ws, err := r.openWS(ctx, wsFixedAddr, wsHosts(dc, media)); err == nil {
 				atomic.AddInt64(&r.stats.WS, 1)
-				r.pipeWS(client, ws, header)
+				r.pipeWS(client, ws, header, false)
 				return
 			} else {
 				r.wsOK.Store(false)
@@ -244,7 +244,7 @@ func (r *Relay) handle(ctx context.Context, client net.Conn) {
 		if err := ws.writeFrame(opBinary, header); err == nil {
 			atomic.AddInt64(&r.stats.CF, 1)
 			atomic.AddInt64(&r.stats.Pooled, 1)
-			r.pipeWS(client, ws, nil)
+			r.pipeWS(client, ws, header, true)
 			return
 		}
 		ws.c.Close()
@@ -253,7 +253,7 @@ func (r *Relay) handle(ctx context.Context, client net.Conn) {
 	if err == nil {
 		r.refill(ctx, dc)
 		atomic.AddInt64(&r.stats.CF, 1)
-		r.pipeWS(client, ws, header)
+		r.pipeWS(client, ws, header, false)
 		return
 	}
 	r.logRare("cf", label+": Cloudflare не открылся: "+err.Error())
@@ -518,30 +518,39 @@ func (w *wsConn) readFrame() (byte, []byte, error) {
 	return op, p, nil
 }
 
-// pipeWS гоняет поток клиента внутри WebSocket в обе стороны.
-func (r *Relay) pipeWS(client net.Conn, ws *wsConn, header []byte) {
+// pipeWS гоняет поток клиента внутри WebSocket в обе стороны: один MTProto-пакет – один кадр.
+// sent – заголовок уже ушёл.
+func (r *Relay) pipeWS(client net.Conn, ws *wsConn, header []byte, sent bool) {
 	defer ws.c.Close()
-	if header != nil {
+	if !sent {
 		if err := ws.writeFrame(opBinary, header); err != nil {
 			return
 		}
 	}
 	done := make(chan struct{}, 2)
 	go func() { // клиент → WS
+		defer func() { done <- struct{}{} }()
+		split := mtproto.NewSplitter(header)
+		send := func(frames [][]byte) bool {
+			for _, f := range frames {
+				if ws.writeFrame(opBinary, f) != nil {
+					return false
+				}
+			}
+			return true
+		}
 		buf := make([]byte, 64<<10)
 		for {
 			n, err := client.Read(buf)
-			if n > 0 {
-				if werr := ws.writeFrame(opBinary, buf[:n]); werr != nil {
-					break
-				}
+			if n > 0 && !send(split.Push(buf[:n])) {
+				return
 			}
 			if err != nil {
+				send(split.Rest())
 				_ = ws.writeFrame(opClose, []byte{0x03, 0xe8})
-				break
+				return
 			}
 		}
-		done <- struct{}{}
 	}()
 	go func() { // WS → клиент
 		for {

@@ -48,19 +48,20 @@ type State struct {
 
 // Data – сохраняемая часть состояния.
 type Data struct {
-	Active   map[string]string   `json:"active"`   // категория → стратегия
-	History  map[string][]string `json:"history"`  // прежние активные, свежие первыми
-	Board    map[string][]*Entry `json:"board"`    // рейтинг
-	Fallback map[string]bool     `json:"fallback"` // категория сейчас идёт через запасной путь
-	Health   map[string]Health   `json:"health"`   // последняя проверка сторожа
-	Voice    []VoiceEP           `json:"voice"`
-	LastTune time.Time           `json:"last_tune"`
-	Report   string              `json:"report"` // итог последнего подбора
-	Events   []Event             `json:"events"`
-	Versions map[string]string   `json:"versions"` // zapret2, blobs, lists, ztune
-	Pins     map[string]string   `json:"pins"`     // домен → рабочий IP (свой адрес режется по IP)
-	VPN      VPNHealth           `json:"vpn"`      // сторож VPN-подсети
-	Upgrade  UpgradeInfo         `json:"upgrade"`  // новая версия router-daemon, если вышла
+	Active   map[string]string    `json:"active"`   // категория → стратегия
+	History  map[string][]string  `json:"history"`  // прежние активные, свежие первыми
+	Board    map[string][]*Entry  `json:"board"`    // рейтинг
+	Fallback map[string]bool      `json:"fallback"` // категория сейчас идёт через запасной путь
+	Health   map[string]Health    `json:"health"`   // последняя проверка сторожа
+	Voice    []VoiceEP            `json:"voice"`
+	LastTune time.Time            `json:"last_tune"`
+	Report   string               `json:"report"` // итог последнего подбора
+	Events   []Event              `json:"events"`
+	Versions map[string]string    `json:"versions"`         // zapret2, blobs, lists, ztune
+	Pins     map[string]string    `json:"pins"`             // домен → рабочий IP (свой адрес режется по IP)
+	Window   map[string]time.Time `json:"window,omitempty"` // группы адресов Google, закрытые целиком → когда нашли
+	VPN      VPNHealth            `json:"vpn"`              // сторож VPN-подсети
+	Upgrade  UpgradeInfo          `json:"upgrade"`          // новая версия router-daemon, если вышла
 }
 
 // UpgradeInfo – последний релиз router-daemon на GitHub.

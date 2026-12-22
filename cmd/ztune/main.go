@@ -585,6 +585,21 @@ func nextAt(hhmm string, now time.Time) time.Time {
 	return t
 }
 
+// refreshProd после самообновления добавляет в боевой конфиг профиль, которого в старой версии не было.
+func refreshProd(ctx context.Context, env *tune.Env) {
+	if env.Prod == nil || !engine.HasWindow(env.Cfg) {
+		return
+	}
+	b, err := os.ReadFile(filepath.Join(env.Cfg.StateDir, engine.ProdArgsFile))
+	cur := env.State.Snapshot().Active["youtube"]
+	if err != nil || cur == "" || strings.Contains(string(b), "--name=youtube-window") {
+		return
+	}
+	if err := env.Apply(ctx, "youtube", cur, "новый профиль после обновления"); err != nil {
+		env.Log("warn", "профиль для закрытых адресов YouTube не встал: %v", err)
+	}
+}
+
 func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 	env, err := loadEnv(c)
 	if err != nil {
@@ -672,13 +687,14 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 		}
 	}()
 
+	refreshProd(ctx, env)
 	watch := time.NewTicker(c.WatchEvery.Duration)
 	defer watch.Stop()
 	nextTune := nextAt(c.TuneAt, time.Now())
 	nextUpdate := time.Now().Add(3 * time.Minute)
 	nextCF := time.Now().Add(20 * time.Second) // первая проверка подмен вскоре после старта
 	nextVPN := time.Now().Add(time.Minute)
-	vpnBusy := &atomic.Bool{}
+	vpnBusy, winBusy := &atomic.Bool{}, &atomic.Bool{}
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
 	env.Log("info", "следующий подбор: %s", nextTune.Format("02.01 15:04"))
@@ -690,6 +706,9 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 		case <-watch.C:
 			runExclusive("проверка", func() { env.Watch(ctx) })
 		case now := <-tick.C:
+			if winBusy.CompareAndSwap(false, true) {
+				go func() { defer winBusy.Store(false); env.LearnWindow(ctx) }()
+			}
 			if now.After(nextTune) {
 				nextTune = nextAt(c.TuneAt, now.Add(time.Minute))
 				runExclusive("подбор", func() { env.Night(ctx) })

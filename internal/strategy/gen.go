@@ -44,7 +44,7 @@ var (
 )
 
 // foolingKeys – параметры-обманки, по одному из которых должно быть у фейков.
-var foolingKeys = []string{"tcp_ts", "tcp_md5", "badsum", "ip_ttl", "ip_autottl", "tcp_seq"}
+var foolingKeys = []string{"tcp_ts", "tcp_md5", "badsum", "ip_ttl", "ip_autottl", "tcp_seq", "tcp_ack"}
 
 // NoTimestamps: подбираем для клиентов без TCP timestamps (Windows по умолчанию их не шлёт).
 // tcp_ts меняет timestamp, только если опция уже есть в пакете (manual zapret2), поэтому
@@ -58,9 +58,9 @@ func randFooling(r *rand.Rand, a *Action) {
 	for _, k := range foolingKeys {
 		a.Del(k)
 	}
-	k := r.Intn(7)
+	k := r.Intn(8)
 	if NoTimestamps && k <= 1 {
-		k = 2 + r.Intn(5)
+		k = 2 + r.Intn(6)
 	}
 	switch k {
 	case 0, 1:
@@ -75,6 +75,9 @@ func randFooling(r *rand.Rand, a *Action) {
 		a.Set("ip_autottl", pick(r, []string{"-1,3-20", "-2,3-20", "-3,3-20"}))
 	case 6:
 		a.Set("tcp_seq", pick(r, []string{"-10000", "10000", "-66000"}))
+	case 7: // подтверждение из прошлого: сервер такой пакет выбрасывает
+		a.Set("tcp_ack", "-66000")
+		a.Set("tcp_ts_up", "")
 	}
 	// иногда вторая обманка поверх первой
 	if r.Intn(5) == 0 && !a.Has("tcp_md5") {

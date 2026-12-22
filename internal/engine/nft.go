@@ -41,8 +41,16 @@ func Ruleset(c config.Config, wan string, tgRelayPort int) string {
 	if tgRelayPort > 0 {
 		w("  set tg_nets { type ipv4_addr; flags interval; elements = { %s } }", strings.Join(mtproto.Networks, ", "))
 	}
+	win := WindowNets(c)
+	if len(win) > 0 {
+		w("  set yt_window { type ipv4_addr; flags interval; elements = { %s } }", strings.Join(win, ", "))
+	}
 	w("  chain post {")
 	w("    type filter hook postrouting priority srcnat + 1; policy accept;")
+	if len(win) > 0 {
+		// wssize_fixer правит окно в каждом исходящем пакете, поэтому без ограничения по числу пакетов
+		w("    oifname %q meta mark & %s == 0 ip daddr @yt_window tcp dport 443 queue num %d bypass", wan, both, c.QueueProd)
+	}
 	// боевая очередь: всё, кроме своего и тестового
 	w("    oifname %q meta mark & %s == 0 tcp dport %s ct original packets 1-12 queue num %d bypass", wan, both, tcp, c.QueueProd)
 	w("    oifname %q meta mark & %s == 0 udp dport %s ct original packets 1-12 queue num %d bypass", wan, both, udp, c.QueueProd)
@@ -62,6 +70,13 @@ func Ruleset(c config.Config, wan string, tgRelayPort int) string {
 	w("    iifname %q ct mark & %s != 0 tcp sport 443 ct reply packets 1-6 queue num %d bypass", wan, tm, c.QueueTest)
 	w("    iifname %q ct mark & %s != 0 meta l4proto udp ct reply packets 1-6 queue num %d bypass", wan, tm, c.QueueTest)
 	w("  }")
+	if len(win) > 0 {
+		// на QUIC окно не действует: отказываем сразу, браузер уходит на TCP
+		w("  chain yt_quic {")
+		w("    type filter hook forward priority filter - 1; policy accept;")
+		w("    oifname %q ip daddr @yt_window udp dport 443 reject", wan)
+		w("  }")
+	}
 	w("  chain predefrag {")
 	w("    type filter hook output priority -401; policy accept;")
 	w("    meta mark & %s != 0 notrack", dm)

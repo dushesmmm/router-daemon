@@ -124,6 +124,16 @@ func ProdArgs(c config.Config, p Profiles) ([]string, error) {
 		profiles = append(profiles, append(filters, s.Args()...))
 		return nil
 	}
+	// адреса, закрытые целиком: раньше youtube, иначе их заберёт он
+	if p.YouTube != "" {
+		s, err := strategy.Parse(p.YouTube)
+		if err != nil {
+			return nil, fmt.Errorf("youtube: %w", err)
+		}
+		if w := windowProfile(c, s.Args()); w != nil {
+			profiles = append(profiles, w)
+		}
+	}
 	if err := add([]string{"--name=youtube", "--filter-tcp=443", "--filter-l7=tls", list("youtube.txt")}, p.YouTube); err != nil {
 		return nil, fmt.Errorf("youtube: %w", err)
 	}
