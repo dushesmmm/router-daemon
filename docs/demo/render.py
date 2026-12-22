@@ -113,11 +113,11 @@ def ui(src, name, size, scenes):
         if prev and not s["quick"]:
             a, b, old = view(prev, prev["scroll"]), view(s, y), prev["caption"]
             if y != prev["scroll"]:  # прокрутка, а содержимое меняется по пути
-                for t in steps(800):
+                for t in steps(480):
                     at = lerp(prev["scroll"], y, t)
                     film.add(point(Image.blend(view(prev, at), view(s, at), t), pos), cap, STEP, old, t)
             else:
-                for t in steps(360):
+                for t in steps(200):
                     film.add(point(Image.blend(a, b, t), pos), cap, STEP, old, t)
         elif prev and prev["caption"] != cap:
             for t in steps(240):
@@ -134,7 +134,7 @@ def ui(src, name, size, scenes):
     # мягкий возврат к началу
     first, last = scenes[0], scenes[-1]
     start, home = pos, [w * 0.62, h * 0.72]
-    for t in steps(600):
+    for t in steps(280):
         p = [lerp(start[0], home[0], t), lerp(start[1], home[1], t)]
         film.add(point(Image.blend(view(last, last["scroll"]), view(first, first["scroll"]), t), p), first["caption"], STEP, last["caption"], t)
     return film.save(name)

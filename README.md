@@ -1,6 +1,9 @@
-# router-daemon
+# router-daemon - обход блокировок на роутере с OpenWrt
 
-Обход блокировок YouTube, Discord, Telegram, Instagram, WhatsApp, Pinterest и мастерской Steam на домашнем роутере с OpenWrt.
+Обход блокировок и замедления YouTube, Discord, Telegram, Instagram, WhatsApp, Pinterest и мастерской Steam на домашнем
+роутере: работает сразу на телефоне, компьютере и телевизоре, на самих устройствах ничего ставить не нужно. TikTok, ChatGPT
+и другие нейросети, Spotify и любые свои сайты можно пустить через свой VPN (VLESS + Reality), а Twitch вернуть 1080p.
+
 Внутри ztune: он работает поверх `nfqws2` из [zapret2](https://github.com/bol-van/zapret2), берёт
 стратегии и блобы у [Flowseal](https://github.com/Flowseal/zapret-discord-youtube) и сам решает,
 какую стратегию включить. Настроил один раз, и дальше роутер подбирает и чинит обход без тебя.
@@ -244,3 +247,12 @@ Steam: сами игры и обновления качаются без обх�
 
 Если в новой версии поменялись скрипты установки (это будет написано в описании релиза), нужна
 [установка одной командой](#одной-командой) ещё раз, настройки она не трогает.
+
+## По каким запросам это сюда
+
+Обход блокировок на роутере, zapret на роутере, zapret2 и nfqws2 для OpenWrt, обход DPI и ТСПУ, YouTube не работает или
+тормозит на телевизоре, Discord не подключается, Telegram без прокси, TikTok в России, Twitch 1080p в России, ChatGPT через
+роутер, VPN на роутере по сайтам, VLESS Reality на OpenWrt, Flowseal zapret-discord-youtube на роутере, Cudy WR3000S.
+
+In English: DPI bypass for OpenWrt routers (zapret2 / nfqws2) with automatic strategy tuning, per-site VPN routing,
+web admin panel and Telegram bot.
