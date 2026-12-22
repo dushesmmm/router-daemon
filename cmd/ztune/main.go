@@ -29,6 +29,7 @@ import (
 	"ztune/internal/tgrelay"
 	"ztune/internal/tune"
 	"ztune/internal/update"
+	"ztune/internal/vpnsites"
 )
 
 var version = "dev"
@@ -367,10 +368,16 @@ func cmdInit(ctx context.Context, c config.Config, cfgPath string) error {
 	if c.ZapretDir != "" {
 		res, err := cl.Zapret2(ctx, c, st.Versions["zapret2"])
 		if err != nil {
-			return fmt.Errorf("zapret2: %w", err)
+			// GitHub бывает недоступен или упирается в лимит запросов. Повторной установке это
+			// не помеха: движок уже стоит, обновится ночью
+			if _, e := os.Stat(engine.NfqwsBin(c)); e != nil {
+				return fmt.Errorf("zapret2: %w", err)
+			}
+			fmt.Println("zapret2: обновление не проверил, остаётся установленный:", err)
+		} else {
+			st.Versions["zapret2"] = res.To
+			fmt.Println("zapret2:", res.To)
 		}
-		st.Versions["zapret2"] = res.To
-		fmt.Println("zapret2:", res.To)
 		// повторная установка не должна затирать то, что уже выбрал подбор
 		act := st.Snapshot().Active
 		pick := func(cat, seed string) string {
@@ -589,7 +596,7 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 	busyWhat := &atomic.Value{}
 	busyWhat.Store("")
 	srv := &admin.Server{Cfg: c, Env: env, Relay: relay, Version: version, Started: time.Now(), Busy: busy, BusyWhat: busyWhat,
-		CfgPath: cfgPath,
+		CfgPath: cfgPath, Sites: vpnsites.New(c.StateDir),
 		Restart: func() {
 			env.Log("info", "настройки изменены из админки, перезапуск")
 			_ = env.State.Save()

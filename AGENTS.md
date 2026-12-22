@@ -247,6 +247,7 @@ zapret2, блобы и списки роутер обновляет сам ка�
 | `internal/admin` | HTTP API и страница `index.html` (встроена через embed, без внешних CDN и шрифтов) |
 | `internal/sysinfo` | загрузка CPU, память, живы ли nfqws2 и sing-box (из /proc) для админки |
 | `internal/flowseal` | разбор батников Flowseal в стартовые стратегии (`flowseal-seeds.json`) |
+| `internal/vpnsites` | свои сайты через VPN из админки |
 | `internal/notify` | уведомления в Telegram-бота (необязательно) |
 | `internal/winbat` | батник для Flowseal из лучших стратегий (`ztune bat`), шаблон `template.bat` сделан из general.bat Flowseal 2.0.0 |
 | `cmd/ztune` | CLI и демон |
@@ -346,6 +347,10 @@ zapret2, блобы и списки роутер обновляет сам ка�
   правилом sing-box. Discord из lan sing-box отпускает напрямую, под стратегию. Когда VPN лежит, `CheckVPN`
   переключает outbound `web` на direct через Clash API (127.0.0.1:9095).
 - Приложение TikTok смотрит ещё на страну симки и регион аккаунта, роутер это не меняет.
+- Свои сайты через VPN: админка, раздел «VPN» (`internal/vpnsites`, файл `/etc/ztune/vpn-sites.txt`, строка
+  «домен сеть», сеть all, vpn или lan). `vpn.sh sites` пишет `user-vpn.json` и `user-lan.json`, sing-box сам
+  перечитывает их, а для lan добавляет записи dnsmasq. Сайт «только lan» в VPN-подсети резолвится через DoH
+  1.1.1.1 (сервер `plain`): dnsmasq отдал бы ему адрес fakeip, и сайт там не открылся бы.
 - sing-box 1.13 требует `route.default_domain_resolver`, иначе FATAL при проверке.
 
 ### TCP timestamps и Windows

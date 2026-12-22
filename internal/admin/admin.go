@@ -22,6 +22,7 @@ import (
 	"ztune/internal/sysinfo"
 	"ztune/internal/tgrelay"
 	"ztune/internal/tune"
+	"ztune/internal/vpnsites"
 )
 
 //go:embed index.html
@@ -51,6 +52,8 @@ type Server struct {
 	CfgPath  string // куда сохранять настройки из админки
 	Restart  func() // перезапуск демона после смены настроек (procd поднимет заново)
 
+	Sites *vpnsites.Store // свои сайты через VPN
+
 	sys sysinfo.Sampler
 }
 
@@ -78,6 +81,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apply", s.apply)
 	mux.HandleFunc("POST /api/rollback", s.rollback)
 	mux.HandleFunc("POST /api/vpn-check", s.vpnCheck)
+	mux.HandleFunc("GET /api/vpn-sites", s.getSites)
+	mux.HandleFunc("POST /api/vpn-sites", s.addSite)
+	mux.HandleFunc("DELETE /api/vpn-sites/{domain}", s.delSite)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 	mux.HandleFunc("GET /api/list/{name}", s.getList)
@@ -277,6 +283,72 @@ func (s *Server) vpnCheck(w http.ResponseWriter, r *http.Request) {
 	h := s.Act.CheckVPN(ctx)
 	_ = s.Env.State.Save()
 	writeJSON(w, h)
+}
+
+// sitesReady - есть ли VPN, через который пускать свои сайты.
+func (s *Server) sitesReady() bool { return s.Sites != nil && s.Env.VPNConfigured() }
+
+func (s *Server) getSites(w http.ResponseWriter, r *http.Request) {
+	if !s.sitesReady() {
+		writeJSON(w, map[string]any{"enabled": false})
+		return
+	}
+	l, err := s.Sites.List()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	vpn, lan := vpnsites.SSIDs()
+	writeJSON(w, map[string]any{"enabled": true, "sites": l, "vpn_wifi": vpn, "lan_wifi": lan})
+}
+
+// addSite добавляет сайт из ссылки (или меняет ему сеть) и сразу пробует открыть его через VPN.
+func (s *Server) addSite(w http.ResponseWriter, r *http.Request) {
+	if !s.sitesReady() {
+		http.Error(w, "VPN не настроен", http.StatusConflict)
+		return
+	}
+	var in struct{ Link, Scope string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	d, err := vpnsites.Domain(in.Link)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	// не r.Context(): закрытая вкладка не должна оборвать настройку на середине
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := s.Sites.Set(ctx, d, in.Scope); err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	s.Env.Log("info", "через VPN добавлен сайт %s (%s)", d, in.Scope)
+	out := map[string]any{"domain": d}
+	if code, err := vpnsites.Probe(ctx, s.Cfg.VPNCheckProxy, d); err != nil {
+		out["error"] = err.Error()
+	} else {
+		out["code"] = code
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) delSite(w http.ResponseWriter, r *http.Request) {
+	if !s.sitesReady() {
+		http.Error(w, "VPN не настроен", http.StatusConflict)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	d := r.PathValue("domain")
+	if err := s.Sites.Remove(ctx, d); err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	s.Env.Log("info", "сайт %s больше не идёт через VPN", d)
+	writeJSON(w, map[string]string{"ok": "убрал " + d})
 }
 
 // settings – что можно менять из админки. Токены наружу не отдаются, только признак «задан».

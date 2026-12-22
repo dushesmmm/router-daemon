@@ -54,7 +54,7 @@ button{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border:1px sol
 button:hover{background:var(--panel)}
 button.go{background:var(--ink);color:var(--bg)}
 button.go:hover{opacity:.85}
-button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--slate);outline-offset:2px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--slate);outline-offset:2px}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0 32px}
 .panel{border-top:2px solid var(--ink);padding-top:14px;margin-top:28px}
 .kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;font-size:15px;margin-top:10px}
@@ -69,17 +69,19 @@ tr.act td{background:var(--panel)}
 .tag{font-size:12px;color:var(--mute);border:1px solid var(--rule);padding:1px 6px;white-space:nowrap}
 .tag.ok{color:var(--slate);border-color:var(--slate)}
 label{display:block;font-size:14px;color:var(--mute);margin:14px 0 4px}
-input,textarea{width:100%;font:16px var(--sans);color:var(--ink);background:var(--bg);border:1px solid var(--rule);padding:9px 10px;min-height:44px}
+input,textarea,select{width:100%;font:16px var(--sans);color:var(--ink);background:var(--bg);border:1px solid var(--rule);padding:9px 10px;min-height:44px}
 textarea{min-height:200px;font:14px/1.5 var(--mono)}
 .check{display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:15px}
 .check input{width:20px;min-height:20px;margin-top:3px;flex:none}
+.add{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.3fr) auto;gap:10px;align-items:end}.add button{min-height:44px}
+#siteList td{vertical-align:middle}
 .upg{display:none;margin-top:20px;padding:14px 16px;border-left:4px solid var(--red);background:var(--panel)}
 .upg.on{display:block}
 .upg p{margin:4px 0 10px;white-space:pre-wrap;font-size:14px;color:var(--mute);max-height:9em;overflow:auto}
 .log div{padding:6px 0;border-bottom:1px solid var(--rule);font-size:14px;white-space:pre-wrap}
 .log .warn{color:var(--amber)}.log .error{color:var(--red)}
 #toast{position:fixed;bottom:16px;right:16px;left:16px;margin-left:auto;max-width:440px;background:var(--ink);color:var(--bg);padding:12px 16px;display:none;z-index:5}
-@media(max-width:760px){.svc{grid-template-columns:minmax(0,1fr)}.btns{justify-content:flex-start}}
+@media(max-width:760px){.add{grid-template-columns:minmax(0,1fr)}.svc{grid-template-columns:minmax(0,1fr)}.btns{justify-content:flex-start}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -131,6 +133,18 @@ textarea{min-height:200px;font:14px/1.5 var(--mono)}
   <p class="lead">Отдельный Wi-Fi, где заблокированное по IP идёт через твой VPN. Роутер раз в 5 минут проверяет туннель
     и пишет в бота, если он лёг или сменился выходной IP.</p>
   <div class="panel" id="vpnBox"></div>
+  <div class="panel" id="sitesBox" hidden>
+    <h3>Свои сайты через VPN</h3>
+    <p class="small" style="margin:4px 0 0">Вставь ссылку на сайт, который не открывается, и выбери Wi-Fi. Поддомены захватываются сами.
+      Если сайт открылся наполовину, добавь и домен, с которого он берёт картинки или видео.</p>
+    <form class="add" id="siteForm">
+      <div><label for="siteLink">Ссылка или домен</label><input id="siteLink" placeholder="https://example.com/page" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div><label for="siteScope">Где пускать через VPN</label><select id="siteScope"></select></div>
+      <button class="go" id="siteAdd">Добавить</button>
+    </form>
+    <p id="siteMsg" role="status" style="min-height:1.6em;margin:10px 0"></p>
+    <table class="stack"><thead><tr><th>Сайт</th><th>Где через VPN</th><th></th></tr></thead><tbody id="siteList"></tbody></table>
+  </div>
 </section>
 
 <section class="page" id="p-telegram">
@@ -248,6 +262,50 @@ window.vpnCheck = async () => {
   try { const h = await api("POST", "/api/vpn-check"); toast(h.ok ? "VPN работает, выход " + h.ip : "VPN не отвечает: " + (h.detail || "")); } catch (e) { toast(e.message); }
   load();
 };
+// свои сайты через VPN
+let sites = {};
+const scopes = () => {
+  const n = (l, d) => (l || []).length ? l.map(x => `«${x}»`).join(", ") : d;
+  return { all: "Во всех сетях", vpn: "Только " + n(sites.vpn_wifi, "VPN-Wi-Fi"), lan: "Только " + n(sites.lan_wifi, "обычная сеть") + " и провод" };
+};
+const scopeOpts = cur => Object.entries(scopes()).map(([k, t]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${esc(t)}</option>`).join("");
+function siteMsg(text, cls) { $("siteMsg").textContent = text; $("siteMsg").className = cls || ""; }
+async function loadSites() {
+  try { sites = await api("GET", "/api/vpn-sites"); } catch (e) { toast(e.message); return; }
+  $("sitesBox").hidden = !sites.enabled;
+  if (!sites.enabled) return;
+  $("siteScope").innerHTML = scopeOpts($("siteScope").value || "all");
+  $("siteList").innerHTML = (sites.sites || []).map(x => `<tr>
+      <td><a href="https://${esc(x.domain)}/" target="_blank" rel="noopener noreferrer" style="color:inherit;overflow-wrap:anywhere">${esc(x.domain)}</a></td>
+      <td><select data-site="${esc(x.domain)}" aria-label="Где пускать ${esc(x.domain)} через VPN">${scopeOpts(x.scope)}</select></td>
+      <td><button type="button" data-del="${esc(x.domain)}">Убрать</button></td></tr>`).join("")
+    || `<tr><td colspan="3" class="small">Пока пусто. TikTok, WhatsApp, нейросети, Cloudflare и Vercel уже идут через VPN без этого списка.</td></tr>`;
+}
+async function setSite(link, scope) {
+  // URL в браузере переводит кириллические домены в punycode
+  let host = link.trim();
+  try { host = new URL(/:\/\//.test(host) ? host : "https://" + host).hostname || host; } catch { /* ошибку покажет сервер */ }
+  $("siteAdd").disabled = true;
+  siteMsg("Настраиваю и проверяю, до 15 секунд…");
+  try {
+    const r = await api("POST", "/api/vpn-sites", { link: host, scope });
+    if (r.error) siteMsg(`${r.domain} добавлен, но через VPN не ответил: ${r.error}`, "warn");
+    else if (r.code === 403 || r.code === 429 || r.code === 503) siteMsg(`${r.domain} добавлен. Сайт ответил ${r.code}: похоже на проверку «вы не робот», открой его в браузере.`, "warn");
+    else siteMsg(`${r.domain} идёт через VPN, ответ ${r.code}. Если он был открыт, обнови страницу, иногда нужно подождать минуту.`, "ok");
+    $("siteLink").value = "";
+  } catch (e) { siteMsg(e.message, "bad"); }
+  $("siteAdd").disabled = false;
+  loadSites();
+}
+$("siteForm").addEventListener("submit", e => { e.preventDefault(); setSite($("siteLink").value, $("siteScope").value); });
+$("siteList").addEventListener("change", e => { if (e.target.dataset.site) setSite(e.target.dataset.site, e.target.value); });
+$("siteList").addEventListener("click", async e => {
+  const d = e.target.dataset.del;
+  if (!d) return;
+  e.target.disabled = true;
+  try { await api("DELETE", "/api/vpn-sites/" + encodeURIComponent(d)); siteMsg(`${d} больше не идёт через VPN`); } catch (x) { siteMsg(x.message, "bad"); }
+  loadSites();
+});
 window.upgrade = async () => {
   try {
     await api("POST", "/api/upgrade");
@@ -264,6 +322,7 @@ function page() {
   document.querySelectorAll(".page").forEach(x => x.classList.toggle("on", x.id === "p-" + id));
   document.querySelectorAll(".nav a").forEach(a => a.classList.toggle("on", a.dataset.p === id));
   if (id === "settings" && !settingsLoaded) loadSettings();
+  if (id === "vpn") loadSites();
 }
 addEventListener("hashchange", page);
 

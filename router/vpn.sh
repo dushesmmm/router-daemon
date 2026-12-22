@@ -9,6 +9,7 @@
 #   sh vpn.sh up       # настроить (можно повторять)
 #   sh vpn.sh down     # вернуть Wi-Fi в обычную сеть и выключить sing-box
 #   sh vpn.sh lists    # обновить списки заблокированного (cron, 04:40)
+#   sh vpn.sh sites    # применить свои сайты из /etc/ztune/vpn-sites.txt (их добавляет админка)
 #   sh vpn.sh status
 #
 # Ключи и настройки лежат в /etc/ztune/vpn.env (только на роутере, chmod 600, никуда не копировать):
@@ -62,6 +63,8 @@ FAKENET=198.18.0.0/15
 # адресов и часть имён вразнобой, стратегией не лечится
 WEB_CIDR="173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 8.6.112.0/24 8.47.69.0/24 76.76.21.0/24 66.33.60.0/24 216.198.79.0/24 64.29.17.0/24 64.239.64.0/18 216.150.1.0/24 216.150.16.0/24"
 WEBTABLE=121
+# свои сайты из админки, строка «домен сеть»: all - все сети, vpn - только VPN-Wi-Fi, lan - только обычная сеть
+SITES=/etc/ztune/vpn-sites.txt
 # настройки из vpn.env перекрывают умолчания выше
 [ -r "$ENV" ] && . "$ENV"
 
@@ -75,6 +78,25 @@ fetch_srs() { # $1: файл в релизе, $2: тег
 		[ -s "/etc/sing-box/$2.srs.new" ] && mv "/etc/sing-box/$2.srs.new" "/etc/sing-box/$2.srs"
 	rm -f "/etc/sing-box/$2.srs.new"
 	[ -s "/etc/sing-box/$2.srs" ] || { echo "нет списка $2"; return 1; }
+}
+
+# sites_for: домены из SITES для сети $1 (vpn или lan)
+sites_for() {
+	[ -r "$SITES" ] || return 0
+	awk -v n="$1" '$1 ~ /^[a-z0-9.-]+$/ && ($2 == "all" || $2 == n) {print $1}' "$SITES"
+}
+
+# lan_all: всё, что dnsmasq отдаёт в sing-box, без повторов
+lan_all() { { printf '%s\n' $LAN_DOMAINS; sites_for lan; } | awk 'NF && !s[$0]++'; }
+
+# site_set пишет список сайтов сети $1 в user-$1.json. sing-box сам перечитывает файл, перезапуск не нужен.
+# ztune.invalid - чтобы список не был пустым
+site_set() {
+	l='"ztune.invalid"'
+	for d in $(sites_for "$1"); do l="$l,\"$d\""; done
+	f=/etc/sing-box/user-$1.json
+	echo "{\"version\": 3, \"rules\": [{\"domain_suffix\": [$l]}]}" > "$f.new"
+	cmp -s "$f.new" "$f" 2>/dev/null && rm "$f.new" || mv "$f.new" "$f"
 }
 
 # gen скачивает списки и пишет /etc/sing-box/config.json
@@ -106,6 +128,7 @@ gen() {
 	DC=${DC%,}
 	LANIP=$(uci -q get network.lan.ipaddr || echo 192.168.1.1); LANIP=${LANIP%%/*}
 	LANNET="${LANIP%.*}.0/24"
+	site_set vpn; site_set lan
 	cat > /etc/sing-box/config.json <<EOF
 {
   "log": {"level": "warn"},
@@ -113,12 +136,15 @@ gen() {
     "servers": [
       {"type": "udp", "tag": "remote", "server": "1.1.1.1", "detour": "vpn"},
       {"type": "udp", "tag": "local", "server": "127.0.0.1"},
+      {"type": "https", "tag": "plain", "server": "1.1.1.1"},
       {"type": "fakeip", "tag": "fake", "inet4_range": "$FAKENET"}
     ],
     "rules": [{"inbound": "dns-lan", "query_type": ["A"], "server": "fake", "rewrite_ttl": 60},
               {"inbound": "dns-lan", "action": "predefined", "rcode": "NOERROR"},
+              {"rule_set": ["user-vpn"], "server": "remote"},
+              $([ -z "$DOM" ] || echo "{\"domain_suffix\": [$DOM], \"server\": \"remote\"},")
               {"rule_set": ["blocked", "telegram", "geoblock", "google-ai"], "server": "remote"},
-              {"domain_suffix": [$DOM], "server": "remote"}],
+              {"rule_set": ["user-lan"], "server": "plain"}],
     "final": "local"
   },
   "inbounds": [{
@@ -135,7 +161,7 @@ gen() {
      "tls": {"enabled": true, "server_name": "$SNI",
              "utls": {"enabled": true, "fingerprint": "chrome"},
              "reality": {"enabled": true, "public_key": "$PUB", "short_id": "$SID"}}},
-    {"type": "direct", "tag": "direct"},
+    {"type": "direct", "tag": "direct", "domain_resolver": "plain"},
     {"type": "selector", "tag": "web", "outbounds": ["vpn", "direct"], "default": "vpn"}
   ],
   "route": {
@@ -145,7 +171,9 @@ gen() {
       {"action": "sniff"},
       {"protocol": "dns", "action": "hijack-dns"},
       {"ip_is_private": true, "outbound": "direct"},
-      {"domain_suffix": [$DOM], "outbound": "vpn"},
+      $([ -z "$DOM" ] || echo "{\"domain_suffix\": [$DOM], \"outbound\": \"vpn\"},")
+      {"source_ip_cidr": ["$NET.0/24"], "rule_set": ["user-vpn"], "outbound": "vpn"},
+      {"source_ip_cidr": ["$LANNET", "172.19.0.1/32"], "rule_set": ["user-lan"], "outbound": "vpn"},
       {"source_ip_cidr": ["$LANNET"], "domain_suffix": [$DC], "outbound": "direct"},
       {"type": "logical", "mode": "and", "outbound": "direct",
        "rules": [{"source_ip_cidr": ["$LANNET"]}, {"port": [80, 443], "invert": true}]},
@@ -158,7 +186,9 @@ gen() {
       {"type": "local", "tag": "blocked", "format": "binary", "path": "/etc/sing-box/blocked.srs"},
       {"type": "local", "tag": "telegram", "format": "binary", "path": "/etc/sing-box/telegram.srs"},
       {"type": "local", "tag": "geoblock", "format": "binary", "path": "/etc/sing-box/geoblock.srs"},
-      {"type": "local", "tag": "google-ai", "format": "binary", "path": "/etc/sing-box/google-ai.srs"}
+      {"type": "local", "tag": "google-ai", "format": "binary", "path": "/etc/sing-box/google-ai.srs"},
+      {"type": "local", "tag": "user-vpn", "format": "source", "path": "/etc/sing-box/user-vpn.json"},
+      {"type": "local", "tag": "user-lan", "format": "source", "path": "/etc/sing-box/user-lan.json"}
     ],
     "final": "direct",
     "default_domain_resolver": "local"
@@ -245,7 +275,16 @@ lists() {
 		/etc/init.d/sing-box restart
 		echo "списки обновлены"
 	fi
-	lan_dns "$LAN_DOMAINS"
+	lan_dns "$(lan_all)"
+}
+
+# sites: применить SITES без скачивания списков и без перезапуска sing-box
+sites() {
+	[ -s /etc/sing-box/user-lan.json ] || { echo "VPN-подсеть не настроена или старый конфиг, запусти: sh vpn.sh lists"; exit 1; }
+	umask 077
+	site_set vpn; site_set lan
+	umask 022
+	lan_dns "$(lan_all)"
 }
 
 up() {
@@ -326,7 +365,7 @@ EOF
 	/etc/init.d/sing-box restart
 	/etc/init.d/firewall reload
 	/etc/init.d/dnsmasq reload
-	lan_dns "$LAN_DOMAINS"
+	lan_dns "$(lan_all)"
 	# wifi reload не переносит точку доступа в другой мост, нужен down/up радио
 	wifi down $(phy); sleep 2; wifi up $(phy)
 	sleep 5
@@ -362,7 +401,7 @@ status() {
 	echo "Wi-Fi $(uci -q get wireless.$RADIO.ssid) ($RADIO): сеть $(uci -q get wireless.$RADIO.network)"
 	n=0; for c in $WEB_CIDR; do n=$((n + 1)); done
 	echo "Cloudflare и Vercel через VPN: подсетей $n, маршрутов $(ip route show table $WEBTABLE 2>/dev/null | wc -l)"
-	n=0; for d in $LAN_DOMAINS; do n=$((n + 1)); done
+	n=0; for d in $(lan_all); do n=$((n + 1)); done
 	echo "через VPN в обычной сети: доменов $n, tiktok.com → $(nslookup -type=a tiktok.com 127.0.0.1 2>/dev/null | sed -n 's/^Address: //p' | tail -1)"
 }
 
@@ -398,7 +437,8 @@ case "$1" in
 import) import_link ;;
 up) up ;;
 lists) lists ;;
+sites) sites ;;
 down) down ;;
 status | "") status ;;
-*) echo "использование: $0 import|up|down|lists|status"; exit 2 ;;
+*) echo "использование: $0 import|up|down|lists|sites|status"; exit 2 ;;
 esac
