@@ -103,18 +103,61 @@ func (t *Telegram) Send(text string) error {
 }
 
 func (t *Telegram) send(ctx context.Context, text string) error {
-	if r := []rune(text); len(r) > 3900 {
-		text = string(r[:3900]) + "…"
+	return t.reply(ctx, Reply{Text: text}, 0)
+}
+
+// Button - кнопка под сообщением. Data возвращается в Handler, Telegram пускает не больше 64 байт.
+type Button struct {
+	Text string `json:"text"`
+	Data string `json:"callback_data"`
+}
+
+// Reply - ответ бота. Buttons - ряды кнопок.
+type Reply struct {
+	Text    string
+	Buttons [][]Button
+}
+
+// Text - ответ без кнопок.
+func Text(s string) Reply { return Reply{Text: s} }
+
+// reply шлёт сообщение, а если edit не 0, правит уже отправленное (после нажатия кнопки).
+func (t *Telegram) reply(ctx context.Context, r Reply, edit int) error {
+	text := r.Text
+	if x := []rune(text); len(x) > 3900 {
+		text = string(x[:3900]) + "…"
 	}
-	return t.call(ctx, "sendMessage", url.Values{"chat_id": {t.Chat}, "text": {text},
-		"disable_web_page_preview": {"true"}}, nil)
+	form := url.Values{"chat_id": {t.Chat}, "text": {text}, "disable_web_page_preview": {"true"}}
+	if len(r.Buttons) > 0 {
+		b, err := json.Marshal(map[string]any{"inline_keyboard": r.Buttons})
+		if err != nil {
+			return err
+		}
+		form.Set("reply_markup", string(b))
+	}
+	if edit == 0 {
+		return t.call(ctx, "sendMessage", form, nil)
+	}
+	form.Set("message_id", strconv.Itoa(edit))
+	err := t.call(ctx, "editMessageText", form, nil)
+	if err != nil && strings.Contains(err.Error(), "not modified") {
+		return nil // нажали ту же кнопку ещё раз
+	}
+	return err
 }
 
 // Command – команда бота для меню Telegram.
 type Command struct{ Name, Help string }
 
+// Вместо команды Handler получает TextCmd на обычный текст (args - слова) и ButtonCmd на кнопку (args[0] - Data).
+// Пробел в начале не даёт прислать их руками как команду.
+const (
+	TextCmd   = " text"
+	ButtonCmd = " button"
+)
+
 // Handler отвечает на команду (без «/»). Пустой ответ – не отвечать.
-type Handler func(ctx context.Context, cmd string, args []string) string
+type Handler func(ctx context.Context, cmd string, args []string) Reply
 
 // Serve читает команды (long polling) до отмены ctx. Отвечает только своему чату, чужих молча игнорирует.
 func (t *Telegram) Serve(ctx context.Context, cmds []Command, h Handler, logf func(string, ...any)) {
@@ -129,6 +172,24 @@ func (t *Telegram) Serve(ctx context.Context, cmds []Command, h Handler, logf fu
 	menuSet := false
 	offset := 0
 	fails := 0
+	run := func(cmd string, args []string, edit int) {
+		r := h(ctx, cmd, args)
+		if r.Text == "" {
+			return
+		}
+		sc, cancel := context.WithTimeout(ctx, 40*time.Second)
+		defer cancel()
+		if err := t.reply(sc, r, edit); err != nil {
+			logf("бот: ответ не ушёл: %v", err)
+		}
+	}
+	type message struct {
+		ID   int    `json:"message_id"`
+		Text string `json:"text"`
+		Chat struct {
+			ID int64 `json:"id"`
+		} `json:"chat"`
+	}
 	for ctx.Err() == nil {
 		if !menuSet {
 			c, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -136,17 +197,17 @@ func (t *Telegram) Serve(ctx context.Context, cmds []Command, h Handler, logf fu
 			cancel()
 		}
 		var ups []struct {
-			UpdateID int `json:"update_id"`
-			Message  *struct {
-				Text string `json:"text"`
-				Chat struct {
-					ID int64 `json:"id"`
-				} `json:"chat"`
-			} `json:"message"`
+			UpdateID int      `json:"update_id"`
+			Message  *message `json:"message"`
+			Callback *struct {
+				ID      string   `json:"id"`
+				Data    string   `json:"data"`
+				Message *message `json:"message"`
+			} `json:"callback_query"`
 		}
 		c, cancel := context.WithTimeout(ctx, 70*time.Second)
 		err := t.call(c, "getUpdates", url.Values{"offset": {strconv.Itoa(offset)}, "timeout": {"50"},
-			"allowed_updates": {`["message"]`}}, &ups)
+			"allowed_updates": {`["message","callback_query"]`}}, &ups)
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil {
@@ -170,24 +231,37 @@ func (t *Telegram) Serve(ctx context.Context, cmds []Command, h Handler, logf fu
 		fails = 0
 		for _, u := range ups {
 			offset = u.UpdateID + 1
+			if q := u.Callback; q != nil {
+				if q.Message == nil || strconv.FormatInt(q.Message.Chat.ID, 10) != t.Chat {
+					continue
+				}
+				go func() {
+					c, cancel := context.WithTimeout(ctx, 20*time.Second)
+					_ = t.call(c, "answerCallbackQuery", url.Values{"callback_query_id": {q.ID}, "text": {"Секунду"}}, nil)
+					cancel()
+					run(ButtonCmd, []string{q.Data}, q.Message.ID)
+				}()
+				continue
+			}
 			m := u.Message
-			if m == nil || strconv.FormatInt(m.Chat.ID, 10) != t.Chat || !strings.HasPrefix(m.Text, "/") {
+			if m == nil || strconv.FormatInt(m.Chat.ID, 10) != t.Chat {
 				continue
 			}
 			f := strings.Fields(m.Text)
+			if len(f) == 0 {
+				continue
+			}
+			if !strings.HasPrefix(m.Text, "/") {
+				if m.Chat.ID > 0 { // в группе обычные разговоры не трогаем
+					go run(TextCmd, f, 0)
+				}
+				continue
+			}
 			cmd := strings.ToLower(strings.TrimPrefix(f[0], "/"))
 			if i := strings.IndexByte(cmd, '@'); i >= 0 {
 				cmd = cmd[:i] // /status@имя_бота в группах
 			}
-			go func(cmd string, args []string) {
-				if ans := h(ctx, cmd, args); ans != "" {
-					sc, cancel := context.WithTimeout(ctx, 40*time.Second)
-					defer cancel()
-					if err := t.send(sc, ans); err != nil {
-						logf("бот: ответ не ушёл: %v", err)
-					}
-				}
-			}(cmd, f[1:])
+			go run(cmd, f[1:], 0)
 		}
 	}
 }

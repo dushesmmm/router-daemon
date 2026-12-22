@@ -1,5 +1,6 @@
-// Снимает кадры для гифок README: настоящая страница админки с выдуманными данными и чат с ботом.
-//   node docs/demo/record.mjs <папка для кадров> && python docs/demo/gif.py <папка для кадров>
+// Снимает сцены для анимаций README: настоящая страница админки с выдуманными данными и чат с ботом.
+//   node docs/demo/record.mjs <папка> && python docs/demo/render.py <папка>
+// Здесь только неподвижные снимки и координаты, движение (курсор, прокрутку, переходы) рисует render.py.
 // Нужны Node 22+, Chrome (путь можно задать в CHROME) и Python с Pillow. Роутер не нужен.
 import http from "node:http";
 import { spawn } from "node:child_process";
@@ -57,10 +58,15 @@ const srv = http.createServer((q, r) => {
     let b = "";
     q.on("data", d => b += d).on("end", () => {
       const { link, scope } = JSON.parse(b), domain = link.replace(/^www\./, "");
-      sites.sites.push({ domain, scope });
+      const old = sites.sites.find(x => x.domain === domain);
+      if (old) old.scope = scope; else sites.sites.push({ domain, scope });
       json({ domain, code: 200 });
     });
     return;
+  }
+  if (q.method === "DELETE") {
+    sites.sites = sites.sites.filter(x => "/api/vpn-sites/" + x.domain !== q.url);
+    return json({ ok: "убрал" });
   }
   if (q.url === "/api/vpn-sites") return json(sites);
   if (q.url.startsWith("/api/list/")) return r.end("example.net\nexample.org\n");
@@ -89,77 +95,97 @@ const js = async x => {
   if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
   return r.result.value;
 };
-const frames = { admin: [], bot: [] };
-async function shot(kind, ms, caption) {
-  const file = `${kind}-${String(frames[kind].length).padStart(2, "0")}.png`;
-  writeFileSync(join(out, file), Buffer.from((await cdp("Page.captureScreenshot", { format: "png" })).data, "base64"));
-  frames[kind].push({ file, ms, caption });
+const scenes = { admin: [], site: [] };
+let shots = 0;
+// сцена: снимок всей страницы, прокрутка, подпись, сколько держать и куда потом повести курсор и кликнуть
+async function scene(kind, hold, caption, { scroll = 0, click = null, quick = false } = {}) {
+  const file = `s${String(shots++).padStart(2, "0")}.png`;
+  const r = await js(`
+    scrollTo(0, 0);
+    const box = s => { const b = document.querySelector(s).getBoundingClientRect(); return [b.left + Math.min(b.width / 2, 120), b.top + b.height / 2]; };
+    const top = s => document.querySelector(s).getBoundingClientRect().top;
+    return { h: Math.max(innerHeight, document.documentElement.scrollHeight), y: ${typeof scroll === "string" ? `top(${JSON.stringify(scroll)}) - 24` : scroll}, c: ${click ? `box(${JSON.stringify(click)})` : "null"} }`);
+  const { width, height } = size;
+  const png = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: r.h, scale: 1 } });
+  writeFileSync(join(out, file), Buffer.from(png.data, "base64"));
+  scenes[kind].push({ file, hold, caption, scroll: Math.round(Math.max(0, Math.min(r.y, r.h - height))), click: r.c, quick });
 }
-const view = (width, height) => cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+let size;
+const view = async (width, height) => { size = { width, height }; await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); };
+const nav = p => `.nav a[data-p=${p}]`;
 
 try {
   await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
 
-  // админка
-  await view(1200, 720);
+  // вся админка
+  await view(1200, 700);
   await cdp("Page.navigate", { url: base + "/#overview" });
   await sleep(1200);
-  const go = async (p, sel) => {
-    await js(`location.hash="#${p}"; await new Promise(r=>setTimeout(r,350)); ${sel ? `scrollTo(0, document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect().top + scrollY - 20)` : "scrollTo(0,0)"}`);
-    await sleep(200);
-  };
-  const reload = () => js(`await load(); await new Promise(r=>setTimeout(r,100))`).catch(() => sleep(5300)); // load() спрятан в блоке: ждём опрос
-  await shot("admin", 2600, "Обзор: видно, что работает прямо сейчас");
-  await go("overview", "#svcs");
-  await shot("admin", 2600, "Каждый сервис проверяется настоящими запросами раз в 2 минуты");
+  const go = async p => { await js(`location.hash = "#${p}"`); await sleep(450); };
+  const poll = () => sleep(5300); // страница сама опрашивает /api/status раз в 5 секунд
+  const open = async () => js(`document.activeElement.blur()`);
+  await scene("admin", 2200, "Видно, что работает прямо сейчас");
+  await scene("admin", 2200, "Каждый сервис проверяется раз в 2 минуты", { scroll: "#svcs" });
   health.discord = { ok: false, score: 0, checked: ago(0), fails_in_row: 2, detail: "dc-asset:tls dc-gw:tls" };
-  await go("overview"); await reload();
-  await shot("admin", 2400, "Discord упал: сторож это заметил");
+  await poll();
+  await scene("admin", 2200, "Если что-то упало, роутер это заметит");
   health.discord = { ok: true, score: 1, checked: ago(0), fails_in_row: 0 };
-  await reload();
-  await shot("admin", 2200, "И сам включил следующую стратегию из рейтинга");
+  state.active.discord = S.c;
+  await poll();
+  await scene("admin", 1800, "И сам включит другую стратегию", { click: nav("rating") });
   await go("rating");
-  await shot("admin", 3000, "Стратегии: ночью роутер пробует новые и держит рейтинг");
+  await scene("admin", 2600, "Ночью он пробует новые и ведёт рейтинг", { click: nav("vpn") });
   await go("vpn");
-  await shot("admin", 2200, "VPN: TikTok, WhatsApp и нейросети идут через него на любом Wi-Fi");
-  await go("vpn", "#sitesBox");
-  await shot("admin", 1400, "Свой сайт через VPN: вставь ссылку");
-  const link = "https://www.example.com/page";
-  for (let n = 8; n < link.length + 7; n += 7) {
-    await js(`const i=document.getElementById("siteLink"); i.focus(); i.value=${JSON.stringify(link.slice(0, n))}`);
-    await shot("admin", 160, "Свой сайт через VPN: вставь ссылку");
-  }
-  await js(`document.getElementById("siteScope").value="lan"; document.getElementById("siteScope").focus()`);
-  await shot("admin", 1500, "Выбери, в каком Wi-Fi пускать его через VPN");
-  await js(`document.getElementById("siteAdd").click()`);
-  await sleep(700);
-  await js(`document.activeElement.blur(); scrollTo(0, document.body.scrollHeight)`);
-  await shot("admin", 3000, "Готово: маршрут настроен, сайт проверен");
+  await scene("admin", 2400, "Через VPN - TikTok, WhatsApp, нейросети и сайты, которые добавишь сам", { click: nav("telegram") });
   await go("telegram");
-  await shot("admin", 2400, "Telegram работает без прокси в приложениях");
+  await scene("admin", 2000, "Telegram работает без прокси в приложениях", { click: nav("lists") });
   await go("lists");
-  await shot("admin", 2000, "Свои домены для обхода без VPN");
-  await go("settings"); await sleep(400);
-  await shot("admin", 2600, "Настройки: время подбора, уведомления в Telegram, пароль");
-  await js("scrollTo(0, document.body.scrollHeight)"); await sleep(150);
-  await shot("admin", 2200, "Выбираешь, какие сервисы обходить");
+  await scene("admin", 1800, "Свои домены для обхода без VPN", { click: nav("settings") });
+  await go("settings"); await sleep(300);
+  await scene("admin", 1600, "Время подбора, уведомления, пароль");
+  await scene("admin", 1800, "Сервисы, которые нужно обходить", { scroll: 9999 });
+  await scene("admin", 300, "Сервисы, которые нужно обходить", { click: nav("log") });
   await go("log");
-  await shot("admin", 2600, "Журнал: что и когда роутер починил сам");
+  await scene("admin", 2400, "В журнале видно, что роутер починил сам", { click: nav("overview") });
   state.upgrade = { available: true, latest: "v1.5.0", notes: "- Что нового в этой версии, простыми словами", url: "" };
-  await go("overview"); await reload();
-  await shot("admin", 2600, "Вышла новая версия: обновление одной кнопкой");
+  await go("overview"); await poll();
+  await scene("admin", 2600, "Новая версия ставится одной кнопкой");
 
-  // бот
+  // как добавить сайт: страница без верхнего блока, чтобы всё помещалось и ничего не прыгало
+  state.upgrade = { available: false };
+  sites.sites = [];
+  await view(960, 560);
+  await cdp("Page.navigate", { url: base + "/?site#vpn" });
+  await sleep(1200);
+  await js(`const st = document.createElement("style"); st.textContent = "#vpnBox,.sys{display:none!important}#siteMsg{min-height:3.1em!important}"; document.head.append(st)`);
+  await scene("site", 1600, "Сайт не открывается? Добавь его в админке", { click: "#siteLink" });
+  const link = "https://www.example.com/page";
+  for (let n = 1; n <= link.length; n++) {
+    await js(`const i = document.getElementById("siteLink"); i.focus(); i.value = ${JSON.stringify(link.slice(0, n))}`);
+    await scene("site", n === link.length ? 700 : 45, "Вставь ссылку", { quick: true, click: n === link.length ? "#siteScope" : null });
+  }
+  for (const [v, t] of [["vpn", 1000], ["lan", 1000], ["all", 1000]]) {
+    await js(`const s = document.getElementById("siteScope"); s.focus(); s.value = "${v}"`);
+    await scene("site", t, "Выбери Wi-Fi или сразу все сети", { click: v === "all" ? "#siteAdd" : null });
+  }
+  await js(`document.getElementById("siteAdd").click()`); await sleep(700); await open();
+  await scene("site", 2800, "Роутер настроил маршрут и проверил сайт", { click: "[data-site]" });
+  await js(`const s = document.querySelector("[data-site]"); s.value = "lan"; s.dispatchEvent(new Event("change", { bubbles: true }))`); await sleep(700);
+  await scene("site", 1800, "Сеть потом можно поменять", { click: "[data-del]" });
+  await js(`document.querySelector("[data-del]").click()`); await sleep(700);
+  await scene("site", 2200, "Или убрать сайт из списка");
+
+  // бот: один снимок всей переписки и границы сообщений
   await view(480, 640);
   await cdp("Page.navigate", { url: base + "/bot" });
   await sleep(500);
-  const n = await js("return total()");
-  for (let i = 0; i < n; i++) {
-    const s = await js(`return step(${i})`);
-    await shot("bot", s.ms, s.caption);
-  }
-  writeFileSync(join(out, "frames.json"), JSON.stringify(frames, null, 1));
-  console.log(`кадров: админка ${frames.admin.length}, бот ${frames.bot.length}, папка ${out}`);
+  const bot = await js("return layout()");
+  const png = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: 480, height: bot.height, scale: 1 } });
+  writeFileSync(join(out, "bot.png"), Buffer.from(png.data, "base64"));
+
+  writeFileSync(join(out, "scenes.json"), JSON.stringify({
+    admin: { size: [1200, 700], scenes: scenes.admin }, site: { size: [960, 560], scenes: scenes.site }, bot: { size: [480, 640], ...bot } }, null, 1));
+  console.log(`снимков: ${shots + 1}, папка ${out}`);
 } finally {
   await cdp("Browser.close").catch(() => {});
   srv.close();

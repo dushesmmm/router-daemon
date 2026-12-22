@@ -17,8 +17,8 @@
 #   NET=192.168.20                          # подсеть VPN-Wi-Fi, не должна совпадать с lan и сетью провайдера
 #   RADIO=default_radio0                    # секция wireless точки доступа, которая уходит в VPN
 #   EXTRA="steamcommunity.com steam-chat.com" # свои домены через VPN сверх списков
-#   LAN_DOMAINS="tiktok.com"                # домены через VPN и в обычной сети (lan). По умолчанию TikTok, WhatsApp
-#                                           # и нейросети. Добавить свой: LAN_DOMAINS="$LAN_DOMAINS site.com",
+#   LAN_DOMAINS="tiktok.com"                # домены через VPN и в обычной сети (lan). По умолчанию TikTok, WhatsApp,
+#                                           # нейросети и список качеств Twitch. Добавить свой: LAN_DOMAINS="$LAN_DOMAINS site.com",
 #                                           # выключить: LAN_DOMAINS=""
 #   WEB_CIDR="104.16.0.0/13"                # подсети, сайты в которых (порты 80 и 443) идут через VPN во всех сетях.
 #                                           # По умолчанию Cloudflare и Vercel, WEB_CIDR="" выключает
@@ -55,7 +55,10 @@ copilot.microsoft.com designer.microsoft.com githubcopilot.com
 perplexity.ai pplx.ai mistral.ai meta.ai poe.com character.ai groq.com openrouter.ai manus.im genspark.ai deepl.com
 cursor.com cursor.sh cursorapi.com cursor-cdn.com windsurf.com codeium.com trae.ai augmentcode.com lovable.dev bolt.new v0.app v0.dev
 midjourney.com ideogram.ai leonardo.ai recraft.ai krea.ai runwayml.com lumalabs.ai pika.art elevenlabs.io suno.com suno.ai udio.com"
-LAN_DOMAINS="$TIKTOK $WHATSAPP $AI"
+# Twitch режет качество до 720p по стране, а страну смотрит на этом адресе, где выдаёт список качеств.
+# Само видео идёт с других адресов напрямую, VPN не грузит
+TWITCH="usher.ttvnw.net"
+LAN_DOMAINS="$TIKTOK $WHATSAPP $AI $TWITCH"
 # dnsmasq отдаёт LAN_DOMAINS в sing-box (этот порт), тот отвечает адресами FAKENET, а они маршрутом уходят в tun
 LANDNS=127.0.0.1#5354
 FAKENET=198.18.0.0/15

@@ -595,8 +595,9 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 	busy := &atomic.Bool{}
 	busyWhat := &atomic.Value{}
 	busyWhat.Store("")
+	sites := vpnsites.New(c.StateDir) // один на админку и бота: внутри замок на запись
 	srv := &admin.Server{Cfg: c, Env: env, Relay: relay, Version: version, Started: time.Now(), Busy: busy, BusyWhat: busyWhat,
-		CfgPath: cfgPath, Sites: vpnsites.New(c.StateDir),
+		CfgPath: cfgPath, Sites: sites,
 		Restart: func() {
 			env.Log("info", "настройки изменены из админки, перезапуск")
 			_ = env.State.Save()
@@ -612,7 +613,7 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 			CheckVPN: func(ctx context.Context) tune.VPNHealth { return env.CheckVPN(ctx) },
 		}}
 	if tgBot != nil {
-		bd := &botDeps{env: env, c: c, relay: relay, busy: busy, busyWhat: busyWhat,
+		bd := &botDeps{env: env, c: c, relay: relay, busy: busy, busyWhat: busyWhat, sites: sites,
 			tuneFn:  func(cat string, min int) string { return tuneNow(ctx, env, c, cat, min) },
 			update:  func() { runUpdates(ctx, env, relay, "all") },
 			upgrade: func() { runUpdates(ctx, env, relay, "self") },

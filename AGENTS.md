@@ -42,8 +42,25 @@ git clone https://github.com/dushesmmm/router-demon.git
 `https://github.com/dushesmmm/router-demon/archive/refs/heads/main.zip` и распакуй
 (PowerShell: `Invoke-WebRequest <ссылка> -OutFile rd.zip; Expand-Archive rd.zip .`).
 Папку положи в домашний каталог (например, `~/router-demon`), не в системную. Скажи человеку,
-куда скачал, и переходи к шагу 1. Если у тебя нет терминала (чат в браузере), честно скажи,
-что поставить не сможешь, и посоветуй Claude Code, Codex или Cursor.
+куда скачал, и переходи к шагу 1. Терминала нет (чат в браузере) - читай следующий раздел.
+
+### Если у тебя нет терминала
+
+Поставить всё равно можно: команды вставляет человек, ты ведёшь. Скажи это сразу. Порядок шагов тот же, отличия:
+
+- репозиторий не скачивай, Go и git на компьютере не нужны;
+- давай по одной команде, говори, где её вставлять (PowerShell на компьютере или уже роутер), и жди вывод.
+  Не придумывай результат, которого не видел;
+- вход на роутер: `ssh root@<адрес>` из PowerShell или терминала. Проверка железа для шага 2:
+  `cat /tmp/sysinfo/model; uname -m; free; df -h /overlay; cat /etc/openwrt_release`;
+- вместо шага 4 одна команда на роутере:
+  `wget -O /tmp/get.sh https://raw.githubusercontent.com/dushesmmm/router-demon/main/router/get.sh && sh /tmp/get.sh`.
+  Она берёт последний релиз, сверяет sha256 и запускает install.sh. Если github.com не открывается:
+  `MIRROR=https://<зеркало>/ sh /tmp/get.sh`;
+- настройки человек меняет в админке, не в файле;
+- VPN (шаг 5): `sh /etc/ztune/vpn.sh import` и `up` человек запускает на роутере сам. Ссылку `vless://`, пароли и
+  токен бота в чат не проси, а если прислали, скажи их сменить;
+- режим ПК без Go: архив репозитория плюс `ztune.exe` из последнего релиза в папку `dist`, дальше `make-bat.ps1`.
 
 ### Шаг 1. Сначала вопросы, потом действия
 
@@ -252,7 +269,7 @@ zapret2, блобы и списки роутер обновляет сам ка�
 | `internal/notify` | уведомления в Telegram-бота (необязательно) |
 | `internal/winbat` | батник для Flowseal из лучших стратегий (`ztune bat`), шаблон `template.bat` сделан из general.bat Flowseal 2.0.0 |
 | `cmd/ztune` | CLI и демон |
-| `router/` | install.sh, vpn.sh, init-скрипты procd, build.ps1, deploy.ps1 |
+| `router/` | get.sh (установка релиза прямо с роутера), install.sh, vpn.sh, init-скрипты procd, build.ps1, deploy.ps1 |
 | `windows/` | `make-bat.ps1`, режим ПК: подбор на Windows и сборка батника |
 
 ## Как разделён тест и бой на роутере
@@ -337,7 +354,7 @@ zapret2, блобы и списки роутер обновляет сам ка�
   добавят в itdoginfo, и только следующей ночью; срочно можно через `EXTRA`.
 - TikTok провайдер не режет: домены открываются без обхода, но сам TikTok по российскому IP отдаёт урезанную
   ленту (в HTML `/explore` поле `region`: RU напрямую, SE через VPN). Стратегии nfqws2 тут бесполезны, нужен VPN.
-- `LAN_DOMAINS` (по умолчанию TikTok, WhatsApp, нейросети) идут в VPN и из обычной сети: dnsmasq отдаёт их в sing-box
+- `LAN_DOMAINS` (по умолчанию TikTok, WhatsApp, нейросети, usher Twitch) идут в VPN и из обычной сети: dnsmasq отдаёт их в sing-box
   (`127.0.0.1#5354`), тот отвечает адресами fakeip 198.18.0.0/15, на них маршрут в tun-vpn. Остальной трафик lan
   туннель не видит. Не работает, если на устройстве свой DNS (Private DNS, DoH) или своё VPN-приложение.
   В `russia_inside` нет `tik-tokapi.com`, поэтому список TikTok добавлен и для VPN-подсети.
@@ -348,6 +365,11 @@ zapret2, блобы и списки роутер обновляет сам ка�
   правилом sing-box. Discord из lan sing-box отпускает напрямую, под стратегию. Когда VPN лежит, `CheckVPN`
   переключает outbound `web` на direct через Clash API (127.0.0.1:9095).
 - Приложение TikTok смотрит ещё на страну симки и регион аккаунта, роутер это не меняет.
+- Twitch с июня 2025 не даёт России 1080p на части каналов. Страну он смотрит по IP запроса к `usher.ttvnw.net`
+  (в плейлисте `USER-COUNTRY`), gql.twitch.tv и серверы видео на качество не влияют. Поэтому через VPN идёт только
+  usher, а видео 1080p качается напрямую.
+- Бот: ссылка обычным сообщением → кнопки с сетями (`cmd/ztune/botsites.go`). Данные кнопки у Telegram до 64 байт, поэтому
+  очень длинные домены добавляются только в админке. Список общий с админкой, один `vpnsites.Store` на процесс.
 - Свои сайты через VPN: админка, раздел «VPN» (`internal/vpnsites`, файл `/etc/ztune/vpn-sites.txt`, строка
   «домен сеть», сеть all, vpn или lan). `vpn.sh sites` пишет `user-vpn.json` и `user-lan.json`, sing-box сам
   перечитывает их, а для lan добавляет записи dnsmasq. Сайт «только lan» в VPN-подсети резолвится через DoH
@@ -423,14 +445,15 @@ powershell -File router\build.ps1
 .\dist\ztune.exe -c <config.json> tg-selftest
 ```
 
-## Гифки в README
+## Анимации в README
 
-`docs/admin.gif` и `docs/bot.gif` снимаются без роутера: `docs/demo/record.mjs` открывает настоящую `index.html`
-админки с выдуманными данными, `docs/demo/bot.html` показывает чат с текстами бота, `gif.py` собирает кадры.
+`docs/admin.webp`, `docs/site.webp` и `docs/bot.webp` снимаются без роутера: `docs/demo/record.mjs` открывает настоящую `index.html`
+админки с выдуманными данными, `docs/demo/bot.html` показывает чат с текстами бота, `render.py` дорисовывает движение:
+курсор, прокрутку, плавные переходы. Сжатие без потерь: с потерями на тёмном фоне остаются тени прошлых кадров.
 Переснять, если админка или бот заметно поменялись (новый раздел, команда):
 
 ```sh
-node docs/demo/record.mjs <папка> && python docs/demo/gif.py <папка>   # Node 22+, Chrome, Pillow
+node docs/demo/record.mjs <папка> && python docs/demo/render.py <папка>   # Node 22+, Chrome, Pillow
 ```
 
 Настоящие скриншоты админки в репозиторий не класть: на них адрес VPN-сервера и имена Wi-Fi.

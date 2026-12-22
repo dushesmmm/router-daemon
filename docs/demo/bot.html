@@ -1,25 +1,34 @@
 <!DOCTYPE html>
-<html lang="ru"><meta charset="utf-8"><title>Чат с ботом для гифки</title>
+<html lang="ru"><meta charset="utf-8"><title>Чат с ботом для README</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;height:100vh;display:flex;flex-direction:column;background:#10191e;color:#e9eef1;font:15px/1.4 system-ui,"Segoe UI",sans-serif}
-header{padding:12px 16px;border-bottom:1px solid #263540;font-weight:600}
+body{margin:0;background:#10191e;color:#e9eef1;font:15px/1.4 system-ui,"Segoe UI",sans-serif}
+header{height:64px;padding:11px 16px;border-bottom:1px solid #263540;font-weight:600}
 header small{display:block;font-weight:400;color:#93a3ad}
-main{flex:1;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:14px}
-.m{max-width:86%;padding:8px 12px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;flex:none}
+main{display:flex;flex-direction:column;gap:8px;padding:14px}
+.m{max-width:86%;padding:8px 12px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .bot{background:#1c2d37;align-self:flex-start}
 .me{background:#2e6f8e;align-self:flex-end}
+.it{display:flex;flex-direction:column;gap:4px}
+.k{width:86%;padding:8px;border-radius:10px;background:#263f4d;text-align:center;font-size:14px}
 </style>
 <header>router-daemon<small>бот твоего роутера</small></header>
 <main id="chat"></main>
 <script>
-// тексты такие же, как в cmd/ztune/bot.go и internal/tune
+// тексты такие же, как в cmd/ztune/bot.go, botsites.go и internal/tune
+// шаг: кто, текст, сколько держать, подпись, { keys: кнопки, tap: какую нажать, edit: правит прошлое сообщение }
+const all = "Все сети", vpn = "Только «Дом VPN»", lan = "Только «Дом» и провод", del = "Убрать", my = "Все мои сайты";
+const add = "Сайт не открывается? Скинь ссылку боту";
 const ok = ["youtube", "discord", "pinterest", "instagram", "whatsapp", "steam"].map(c => c + ": работает").join("\n");
 const steps = [
+  ["me", "https://www.example.com/page", 1100, add],
+  ["bot", "example.com\nСвоего правила нет. Где пускать через VPN?", 1500, "Выбери, на каком Wi-Fi включить", { keys: [all, vpn, lan, my], tap: 0 }],
+  ["bot", "example.com\nЧерез VPN: все сети.\n\nГотово, сайт через VPN отвечает (код 200). Если он был открыт, обнови страницу, иногда нужно подождать минуту.", 3000, "Роутер настроил и проверил сам", { keys: [vpn, lan, del, my], tap: 1, edit: true }],
+  ["bot", "example.com\nЧерез VPN: только «Дом» и провод.\n\nГотово, сайт через VPN отвечает (код 200). Если он был открыт, обнови страницу, иногда нужно подождать минуту.", 2400, "Сеть меняется одной кнопкой", { keys: [all, vpn, del, my], edit: true }],
   ["me", "/status", 900, "Спроси, что работает"],
   ["bot", ok + "\nголос discord: работает\nVPN: работает, выход 203.0.113.10\nTelegram: соединений 6\nРоутер: CPU 7%, ОЗУ 104 из 234 МБ", 3200, "Спроси, что работает"],
-  ["bot", "discord: новая стратегия (сторож), проверка 1.00", 2600, "Обход переключился: бот напишет сам"],
-  ["bot", "Обход был выключен (nfqws2 не работал), сторож его поднял", 2600, "Движок упал: сторож его поднял"],
+  ["bot", "discord: новая стратегия (сторож), проверка 1.00", 2600, "Обход переключился - бот напишет"],
+  ["bot", "Обход был выключен (nfqws2 не работал), сторож его поднял", 2600, "Что-то починил - тоже"],
   ["me", "/tune discord", 900, "Запусти подбор с телефона"],
   ["bot", "Подбираю discord, до 20 минут. Сеть в это время работает как обычно.", 2000, "Запусти подбор с телефона"],
   ["bot", "Подбор закончен.\ndiscord: без обхода 0.00, перепроверено 6, новых 12, хороших 5, лучшая 1.00 (активная 1.00)", 2800, "Запусти подбор с телефона"],
@@ -27,17 +36,27 @@ const steps = [
   ["bot", "discord: вернул прошлую стратегию.", 1800, "Верни прошлую стратегию"],
   ["me", "/vpn", 900, "Проверь VPN"],
   ["bot", "VPN работает: выход 203.0.113.10 (HEL), ответ за 247ms.", 2200, "Проверь VPN"],
-  ["bot", "Вышла новая версия router-daemon v1.5.0, у тебя v1.4.0.\n\nЧто нового:\n- Что нового в этой версии, простыми словами\n\nОбновить: /upgrade или кнопка в админке.", 3000, "Новая версия: обновление одной командой"],
-  ["me", "/upgrade", 900, "Новая версия: обновление одной командой"],
-  ["bot", "Ставлю v1.5.0. Через полминуты придёт «router-daemon запущен» с новой версией.", 1800, "Новая версия: обновление одной командой"],
-  ["bot", "router-daemon запущен, версия v1.5.0. Команды: /help", 3200, "Новая версия: обновление одной командой"],
+  ["bot", "Вышла новая версия router-daemon v1.5.0, у тебя v1.4.0.\n\nЧто нового:\n- Что нового в этой версии, простыми словами\n\nОбновить: /upgrade или кнопка в админке.", 3000, "Обновись одной командой"],
+  ["me", "/upgrade", 900, "Обновись одной командой"],
+  ["bot", "Ставлю v1.5.0. Через полминуты придёт «router-daemon запущен» с новой версией.", 1800, "Обновись одной командой"],
+  ["bot", "router-daemon запущен, версия v1.5.0. Команды: /help", 3200, "Обновись одной командой"],
 ];
-function total() { return steps.length; }
-function step(i) {
-  const [who, text, ms, caption] = steps[i], d = document.createElement("div");
-  d.className = "m " + who; d.textContent = text;
-  document.getElementById("chat").append(d);
-  return { ms, caption };
+for (const [who, text, , , o = {}] of steps) {
+  const it = document.createElement("div"); it.className = "it";
+  const put = (c, t) => { const d = document.createElement("div"); d.className = c; d.textContent = t; it.append(d); };
+  put("m " + who, text);
+  for (const k of o.keys || []) put("k", k);
+  document.getElementById("chat").append(it);
+}
+// границы сообщений для render.py
+function layout() {
+  const items = [...document.querySelectorAll(".it")].map((d, i) => {
+    const b = d.getBoundingClientRect(), o = steps[i][4] || {};
+    const k = o.tap === undefined ? null : d.querySelectorAll(".k")[o.tap].getBoundingClientRect();
+    return { top: Math.floor(b.top), bottom: Math.ceil(b.bottom), hold: steps[i][2], caption: steps[i][3], edit: !!o.edit,
+      tap: k && [k.left + k.width / 2, k.top + k.height / 2 - Math.floor(b.top)] };
+  });
+  return { header: 64, height: Math.ceil(document.documentElement.scrollHeight), items };
 }
 </script>
 </html>
