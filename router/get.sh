@@ -9,6 +9,16 @@ set -e
 BASE="${MIRROR}https://github.com/dushesmmm/router-demon/releases/latest/download"
 DIR=/tmp/ztune-install
 
+API=https://api.github.com/repos/dushesmmm/router-demon/releases/latest
+
+# github.com у части провайдеров отвечает через раз, поэтому второй путь - через API
+fetch() {
+	wget -q -T 10 -O "$1" "$BASE/$1" && return 0
+	[ -s release.json ] || wget -q -T 10 -O release.json "$API" || return 1
+	url=$(jsonfilter -i release.json -e "@.assets[@.name='$1'].url")
+	[ -n "$url" ] && wget -q -T 20 --header='Accept: application/octet-stream' -O "$1" "$url"
+}
+
 die() { echo "!! $*"; rm -rf "$DIR"; exit 1; }
 
 [ -f /etc/openwrt_release ] || die "это не OpenWrt. Команду надо запускать на роутере, а не на компьютере"
@@ -31,8 +41,8 @@ cd "$DIR"
 for f in sha256sum.txt install.tar.gz "ztune-linux-$ARCH"; do
 	echo "== качаю $f"
 	n=1
-	until wget -q -T 30 -O "$f" "$BASE/$f"; do
-		[ $n -lt 3 ] || die "не скачался $f. Проверь интернет на роутере, а если github.com заблокирован, укажи MIRROR (см. начало скрипта)"
+	until fetch "$f"; do
+		[ $n -lt 3 ] || die "не скачался $f. Проверь интернет на роутере, а если GitHub заблокирован, укажи MIRROR (см. начало скрипта)"
 		n=$((n + 1))
 		sleep 3
 	done

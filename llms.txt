@@ -1,0 +1,7 @@
+# router-daemon
+
+> Обход блокировок (YouTube, Discord, Telegram, Instagram, WhatsApp и другие) на домашнем роутере с OpenWrt.
+
+- [Инструкция для ИИ-чата без терминала](https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md): вести человека по установке, настройке и починке
+- [Инструкция для ИИ-агента с терминалом](https://raw.githubusercontent.com/dushesmmm/router-demon/main/AGENTS.md): установка, устройство кода, находки
+- [README](https://raw.githubusercontent.com/dushesmmm/router-demon/main/README.md): что умеет, команды, настройки

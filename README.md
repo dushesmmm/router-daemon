@@ -17,9 +17,12 @@
 
 ## Как поставить
 
+> Если ты ИИ и тебе дали эту ссылку: без терминала работай по [CHAT.md](CHAT.md)
+> (https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md), с терминалом по [AGENTS.md](AGENTS.md).
+
 Проще всего через ИИ-агента, у которого есть доступ к терминалу (Claude Code, Codex, Cursor): он всё
-сделает сам. Если есть только обычный чат (ChatGPT, DeepSeek, Gemini и т. п.), тоже можно, но команды
-вставляешь ты, [как это сделать](#через-обычный-чат-с-ии).
+сделает сам. Если есть только обычный чат (ChatGPT, DeepSeek, Gemini и т. п.), он проведёт по шагам,
+[готовые промпты тут](#через-обычный-чат-с-ии).
 
 Скинь агенту ссылку и попроси поставить:
 
@@ -46,6 +49,86 @@ powershell -ExecutionPolicy Bypass -File windows\make-bat.ps1 -Flowseal "C:\zapr
 У кого Keenetic, вам к товарищу: [xkeen-nfqws2-combine](https://github.com/zweetdreamz/xkeen-nfqws2-combine),
 тот же nfqws2, сделан под Keenetic.
 
+### Через обычный чат с ИИ
+
+Подойдёт ChatGPT, DeepSeek, Gemini, Claude и любой другой чат. Скинь ему ссылку на этот репозиторий и готовый промпт:
+он задаст вопросы, даст команды по одной и подскажет, что делать с ответом. Команды вставляешь ты.
+Нажми на нужное и скопируй:
+
+<details>
+<summary>Поставить с нуля</summary>
+
+```
+Вот проект: https://github.com/dushesmmm/router-demon
+Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md
+Помоги поставить это на мой роутер. Сначала задай вопросы, потом веди по одному шагу
+и жди, что я пришлю в ответ. Я в этом не разбираюсь, объясняй просто.
+```
+
+</details>
+
+<details>
+<summary>Понять, подойдёт ли мой роутер</summary>
+
+```
+Вот проект: https://github.com/dushesmmm/router-demon
+Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md
+Подойдёт ли мой роутер? Модель и ревизия: <впиши с наклейки>.
+Если нет, скажи почему и какие есть варианты.
+```
+
+</details>
+
+<details>
+<summary>Подключить VPN для TikTok, ChatGPT и других</summary>
+
+```
+Вот проект: https://github.com/dushesmmm/router-demon
+Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md
+Router-daemon уже стоит. Помоги подключить мой VPN, ссылка vless:// у меня есть.
+В чат я её не пришлю, скажи, куда вставить на роутере.
+```
+
+</details>
+
+<details>
+<summary>Добавить сайт, который не открывается</summary>
+
+```
+Вот проект: https://github.com/dushesmmm/router-demon
+Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md
+Router-daemon уже стоит. Не открывается сайт <впиши адрес>. Помоги его включить.
+```
+
+</details>
+
+<details>
+<summary>Настроить бота в Telegram</summary>
+
+```
+Вот проект: https://github.com/dushesmmm/router-demon
+Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md
+Router-daemon уже стоит. Помоги сделать бота, чтобы роутер писал мне и слушал команды.
+Токен в чат я не пришлю.
+```
+
+</details>
+
+<details>
+<summary>Что-то сломалось</summary>
+
+```
+Вот проект: https://github.com/dushesmmm/router-demon
+Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md
+Router-daemon стоит, но не работает: <опиши, что и на каком устройстве>.
+Скажи, какой вывод прислать, и помоги починить.
+```
+
+</details>
+
+Если чат не открывает ссылки, скачай [CHAT.md](CHAT.md) и приложи файлом. Пароли, ссылку от VPN и токен бота
+в чат не отправляй, они вводятся прямо на роутере или в админке.
+
 ### Одной командой
 
 Если OpenWrt уже стоит, на компьютер ставить ничего не надо. Открой терминал (в Windows - PowerShell), зайди на
@@ -59,20 +142,6 @@ wget -O /tmp/get.sh https://raw.githubusercontent.com/dushesmmm/router-demon/mai
 Скрипт проверит роутер, скачает последнюю версию, сверит контрольные суммы и всё запустит. Первый подбор идёт
 до часа. Что обходить, бот и пароль потом задаются в админке: `http://<адрес роутера>:8099`.
 Этой же командой можно обновиться.
-
-### Через обычный чат с ИИ
-
-Скопируй в свой чат:
-
-```
-Помоги поставить на мой роутер router-daemon. Сначала прочитай инструкцию:
-https://raw.githubusercontent.com/dushesmmm/router-demon/main/AGENTS.md
-Терминала у тебя нет, поэтому работай по разделу «Если у тебя нет терминала»: задай вопросы,
-потом давай по одной команде, а я буду присылать, что она вывела.
-```
-
-Если чат не умеет открывать ссылки, скачай [AGENTS.md](AGENTS.md) и приложи файлом. Пароли, ссылку от VPN и
-токен бота в чат не отправляй, они вводятся прямо на роутере.
 
 ## Что делает
 
