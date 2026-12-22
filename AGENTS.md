@@ -423,6 +423,18 @@ powershell -File router\build.ps1
 .\dist\ztune.exe -c <config.json> tg-selftest
 ```
 
+## Гифки в README
+
+`docs/admin.gif` и `docs/bot.gif` снимаются без роутера: `docs/demo/record.mjs` открывает настоящую `index.html`
+админки с выдуманными данными, `docs/demo/bot.html` показывает чат с текстами бота, `gif.py` собирает кадры.
+Переснять, если админка или бот заметно поменялись (новый раздел, команда):
+
+```sh
+node docs/demo/record.mjs <папка> && python docs/demo/gif.py <папка>   # Node 22+, Chrome, Pillow
+```
+
+Настоящие скриншоты админки в репозиторий не класть: на них адрес VPN-сервера и имена Wi-Fi.
+
 ## Как устроен батник
 
 `ztune bat` берёт из рейтинга лучшую стратегию YouTube и Discord: запускается, прогнана не меньше

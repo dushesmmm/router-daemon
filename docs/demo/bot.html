@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ru"><meta charset="utf-8"><title>Чат с ботом для гифки</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column;background:#10191e;color:#e9eef1;font:15px/1.4 system-ui,"Segoe UI",sans-serif}
+header{padding:12px 16px;border-bottom:1px solid #263540;font-weight:600}
+header small{display:block;font-weight:400;color:#93a3ad}
+main{flex:1;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:14px}
+.m{max-width:86%;padding:8px 12px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;flex:none}
+.bot{background:#1c2d37;align-self:flex-start}
+.me{background:#2e6f8e;align-self:flex-end}
+</style>
+<header>router-daemon<small>бот твоего роутера</small></header>
+<main id="chat"></main>
+<script>
+// тексты такие же, как в cmd/ztune/bot.go и internal/tune
+const ok = ["youtube", "discord", "pinterest", "instagram", "whatsapp", "steam"].map(c => c + ": работает").join("\n");
+const steps = [
+  ["me", "/status", 900, "Спроси, что работает"],
+  ["bot", ok + "\nголос discord: работает\nVPN: работает, выход 203.0.113.10\nTelegram: соединений 6\nРоутер: CPU 7%, ОЗУ 104 из 234 МБ", 3200, "Спроси, что работает"],
+  ["bot", "discord: новая стратегия (сторож), проверка 1.00", 2600, "Обход переключился: бот напишет сам"],
+  ["bot", "Обход был выключен (nfqws2 не работал), сторож его поднял", 2600, "Движок упал: сторож его поднял"],
+  ["me", "/tune discord", 900, "Запусти подбор с телефона"],
+  ["bot", "Подбираю discord, до 20 минут. Сеть в это время работает как обычно.", 2000, "Запусти подбор с телефона"],
+  ["bot", "Подбор закончен.\ndiscord: без обхода 0.00, перепроверено 6, новых 12, хороших 5, лучшая 1.00 (активная 1.00)", 2800, "Запусти подбор с телефона"],
+  ["me", "/rollback discord", 900, "Верни прошлую стратегию"],
+  ["bot", "discord: вернул прошлую стратегию.", 1800, "Верни прошлую стратегию"],
+  ["me", "/vpn", 900, "Проверь VPN"],
+  ["bot", "VPN работает: выход 203.0.113.10 (HEL), ответ за 247ms.", 2200, "Проверь VPN"],
+  ["bot", "Вышла новая версия router-daemon v1.5.0, у тебя v1.4.0.\n\nЧто нового:\n- Что нового в этой версии, простыми словами\n\nОбновить: /upgrade или кнопка в админке.", 3000, "Новая версия: обновление одной командой"],
+  ["me", "/upgrade", 900, "Новая версия: обновление одной командой"],
+  ["bot", "Ставлю v1.5.0. Через полминуты придёт «router-daemon запущен» с новой версией.", 1800, "Новая версия: обновление одной командой"],
+  ["bot", "router-daemon запущен, версия v1.5.0. Команды: /help", 3200, "Новая версия: обновление одной командой"],
+];
+function total() { return steps.length; }
+function step(i) {
+  const [who, text, ms, caption] = steps[i], d = document.createElement("div");
+  d.className = "m " + who; d.textContent = text;
+  document.getElementById("chat").append(d);
+  return { ms, caption };
+}
+</script>
+</html>
