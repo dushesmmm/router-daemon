@@ -1,15 +1,15 @@
 #!/bin/sh
 # Установка router-daemon прямо с роутера, без компьютера с Go и без ИИ-агента с терминалом.
 # Нужен OpenWrt 24.10+ и вход по SSH под root. На роутере:
-#   wget -O /tmp/get.sh https://raw.githubusercontent.com/dushesmmm/router-demon/main/router/get.sh && sh /tmp/get.sh
+#   wget -O /tmp/get.sh https://raw.githubusercontent.com/dushesmmm/router-daemon/main/router/get.sh && sh /tmp/get.sh
 # Берёт последний релиз, сверяет sha256 и запускает install.sh. Повторный запуск обновляет, настройки не трогает.
 # Если github.com не открывается, можно указать зеркало: MIRROR=https://зеркало/ sh /tmp/get.sh
 set -e
 
-BASE="${MIRROR}https://github.com/dushesmmm/router-demon/releases/latest/download"
+BASE="${MIRROR}https://github.com/dushesmmm/router-daemon/releases/latest/download"
 DIR=/tmp/ztune-install
 
-API=https://api.github.com/repos/dushesmmm/router-demon/releases/latest
+API=https://api.github.com/repos/dushesmmm/router-daemon/releases/latest
 
 # github.com у части провайдеров отвечает через раз, поэтому второй путь - через API
 fetch() {

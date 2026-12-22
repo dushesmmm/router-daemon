@@ -174,7 +174,7 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}
-	if c.SelfRepo == "" {
+	if c.SelfRepo == "" || c.SelfRepo == "dushesmmm/router-demon" { // второе - имя репозитория до 22.12.2026
 		c.SelfRepo = DefaultSelfRepo // старые config.json сохранены с пустым self_repo
 	}
 	// в config.json мог остаться список проверок от старой версии: новые проверки по умолчанию
@@ -192,7 +192,7 @@ func Load(path string) (Config, error) {
 }
 
 // DefaultSelfRepo – репозиторий с релизами router-daemon.
-const DefaultSelfRepo = "dushesmmm/router-demon"
+const DefaultSelfRepo = "dushesmmm/router-daemon"
 
 // Save пишет конфиг атомарно.
 func Save(path string, c Config) error {

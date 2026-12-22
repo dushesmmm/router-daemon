@@ -18,7 +18,7 @@
 ## Как поставить
 
 > Если ты ИИ и тебе дали эту ссылку: без терминала работай по [CHAT.md](CHAT.md)
-> (https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md), с терминалом по [AGENTS.md](AGENTS.md).
+> (https://raw.githubusercontent.com/dushesmmm/router-daemon/main/CHAT.md), с терминалом по [AGENTS.md](AGENTS.md).
 
 Проще всего через ИИ-агента, у которого есть доступ к терминалу (Claude Code, Codex, Cursor): он всё
 сделает сам. Если есть только обычный чат (ChatGPT, DeepSeek, Gemini и т. п.), он проведёт по шагам,
@@ -27,7 +27,7 @@
 Скинь агенту ссылку и попроси поставить:
 
 ```
-https://github.com/dushesmmm/router-demon поставь мне это на роутер
+https://github.com/dushesmmm/router-daemon поставь мне это на роутер
 ```
 
 Агент сам скачает репозиторий, прочитает [AGENTS.md](AGENTS.md) и сначала задаст вопросы: какой роутер,
@@ -59,8 +59,8 @@ powershell -ExecutionPolicy Bypass -File windows\make-bat.ps1 -Flowseal "C:\zapr
 <summary>Поставить с нуля</summary>
 
 ```
-Вот проект: https://github.com/dushesmmm/router-demon
-Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md
+Вот проект: https://github.com/dushesmmm/router-daemon
+Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-daemon/main/CHAT.md
 Помоги поставить это на мой роутер. Сначала задай вопросы, потом веди по одному шагу
 и жди, что я пришлю в ответ. Я в этом не разбираюсь, объясняй просто.
 ```
@@ -71,8 +71,8 @@ powershell -ExecutionPolicy Bypass -File windows\make-bat.ps1 -Flowseal "C:\zapr
 <summary>Понять, подойдёт ли мой роутер</summary>
 
 ```
-Вот проект: https://github.com/dushesmmm/router-demon
-Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md
+Вот проект: https://github.com/dushesmmm/router-daemon
+Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-daemon/main/CHAT.md
 Подойдёт ли мой роутер? Модель и ревизия: <впиши с наклейки>.
 Если нет, скажи почему и какие есть варианты.
 ```
@@ -83,8 +83,8 @@ powershell -ExecutionPolicy Bypass -File windows\make-bat.ps1 -Flowseal "C:\zapr
 <summary>Подключить VPN для TikTok, ChatGPT и других</summary>
 
 ```
-Вот проект: https://github.com/dushesmmm/router-demon
-Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md
+Вот проект: https://github.com/dushesmmm/router-daemon
+Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-daemon/main/CHAT.md
 Router-daemon уже стоит. Помоги подключить мой VPN, ссылка vless:// у меня есть.
 В чат я её не пришлю, скажи, куда вставить на роутере.
 ```
@@ -95,8 +95,8 @@ Router-daemon уже стоит. Помоги подключить мой VPN, �
 <summary>Добавить сайт, который не открывается</summary>
 
 ```
-Вот проект: https://github.com/dushesmmm/router-demon
-Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md
+Вот проект: https://github.com/dushesmmm/router-daemon
+Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-daemon/main/CHAT.md
 Router-daemon уже стоит. Не открывается сайт <впиши адрес>. Помоги его включить.
 ```
 
@@ -106,8 +106,8 @@ Router-daemon уже стоит. Не открывается сайт <впиш�
 <summary>Настроить бота в Telegram</summary>
 
 ```
-Вот проект: https://github.com/dushesmmm/router-demon
-Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md
+Вот проект: https://github.com/dushesmmm/router-daemon
+Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-daemon/main/CHAT.md
 Router-daemon уже стоит. Помоги сделать бота, чтобы роутер писал мне и слушал команды.
 Токен в чат я не пришлю.
 ```
@@ -118,8 +118,8 @@ Router-daemon уже стоит. Помоги сделать бота, чтоб�
 <summary>Что-то сломалось</summary>
 
 ```
-Вот проект: https://github.com/dushesmmm/router-demon
-Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-demon/main/CHAT.md
+Вот проект: https://github.com/dushesmmm/router-daemon
+Прочитай инструкцию для тебя: https://raw.githubusercontent.com/dushesmmm/router-daemon/main/CHAT.md
 Router-daemon стоит, но не работает: <опиши, что и на каком устройстве>.
 Скажи, какой вывод прислать, и помоги починить.
 ```
@@ -136,7 +136,7 @@ Router-daemon стоит, но не работает: <опиши, что и н�
 
 ```sh
 ssh root@192.168.1.1
-wget -O /tmp/get.sh https://raw.githubusercontent.com/dushesmmm/router-demon/main/router/get.sh && sh /tmp/get.sh
+wget -O /tmp/get.sh https://raw.githubusercontent.com/dushesmmm/router-daemon/main/router/get.sh && sh /tmp/get.sh
 ```
 
 Скрипт проверит роутер, скачает последнюю версию, сверит контрольные суммы и всё запустит. Первый подбор идёт

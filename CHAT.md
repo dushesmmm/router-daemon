@@ -1,7 +1,7 @@
 # Инструкция для ИИ-чата: поставить и настроить router-daemon
 
 Этот файл для ИИ без терминала (ChatGPT, DeepSeek, Gemini, Claude в браузере и т. п.), которому человек кинул ссылку
-на репозиторий https://github.com/dushesmmm/router-demon. Если у тебя есть терминал, работай по
+на репозиторий https://github.com/dushesmmm/router-daemon. Если у тебя есть терминал, работай по
 [AGENTS.md](AGENTS.md).
 
 router-daemon ставится на роутер с OpenWrt и обходит блокировки YouTube, Discord, Telegram, Instagram, WhatsApp,
@@ -61,7 +61,7 @@ Pinterest и мастерской Steam для всех устройств до�
 3. Поставить:
 
    ```sh
-   wget -O /tmp/get.sh https://raw.githubusercontent.com/dushesmmm/router-demon/main/router/get.sh && sh /tmp/get.sh
+   wget -O /tmp/get.sh https://raw.githubusercontent.com/dushesmmm/router-daemon/main/router/get.sh && sh /tmp/get.sh
    ```
 
    Скрипт скачает последний релиз, сверит sha256 и всё запустит. В конце будет `== готово. Админка: http://...:8099`.

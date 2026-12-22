@@ -31,17 +31,17 @@
 
 ### Шаг 0. Если дали только ссылку
 
-Человек может просто прислать ссылку `https://github.com/dushesmmm/router-demon` и попросить поставить.
+Человек может просто прислать ссылку `https://github.com/dushesmmm/router-daemon` и попросить поставить.
 Тогда сначала скачай репозиторий себе и дальше работай из этой папки:
 
 ```sh
-git clone https://github.com/dushesmmm/router-demon.git
+git clone https://github.com/dushesmmm/router-daemon.git
 ```
 
 Если git нет: на Windows `winget install Git.Git`, или скачай архив
-`https://github.com/dushesmmm/router-demon/archive/refs/heads/main.zip` и распакуй
+`https://github.com/dushesmmm/router-daemon/archive/refs/heads/main.zip` и распакуй
 (PowerShell: `Invoke-WebRequest <ссылка> -OutFile rd.zip; Expand-Archive rd.zip .`).
-Папку положи в домашний каталог (например, `~/router-demon`), не в системную. Скажи человеку,
+Папку положи в домашний каталог (например, `~/router-daemon`), не в системную. Скажи человеку,
 куда скачал, и переходи к шагу 1. Терминала нет (чат в браузере) - читай следующий раздел.
 
 ### Если у тебя нет терминала
@@ -395,7 +395,7 @@ VPN-подсети 127.0.0.1:2081, если она настроена, и пот
 В релизе `ztune-linux-<arm64|arm|mipsel|mips|x86_64>`, `ztune.exe` и `sha256sum.txt`; имена совпадают
 с `update.ArchDir()`. Демон через 3 минуты после старта и потом раз в 6 часов смотрит последний релиз
 (в своей горутине, не ждёт сторожа и подбор, которые держат основной цикл)
-`self_repo` (по умолчанию dushesmmm/router-demon, `"off"` выключает), один раз пишет о новой версии в бота
+`self_repo` (по умолчанию dushesmmm/router-daemon, `"off"` выключает), один раз пишет о новой версии в бота
 и держит плашку в админке. Ставится только по команде (`/api/upgrade`, `/upgrade`, `ztune update self`):
 скачать, сверить sha256 с digest релиза, запустить `version`, подменить бинарник, выйти, procd поднимает новый.
 Сборка через build.ps1 помечена временем (`2026.12.16-2046`), ей предлагается релиз, опубликованный позже.
