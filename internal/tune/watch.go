@@ -243,9 +243,10 @@ func (e *Env) fallbackOff(cat string) {
 	e.Log("info", "%s снова идёт через обход, запасной путь выключен", cat)
 }
 
-// Порты голоса Discord.
+// Порты голоса Discord. 19302 лежит в том же диапазоне, но это порт STUN: на нём отвечают чужие сервисы
+// звонков (155.212.x.x, Google), а на IP Discovery Discord они молчат, и проба зря бьёт тревогу.
 func isVoicePort(p int) bool {
-	return (p >= 50000 && p <= 50100) || (p >= 19294 && p <= 19344)
+	return p >= 50000 && p <= 50100 || p >= 19294 && p <= 19344 && p != 19302
 }
 
 // learnVoice подсматривает в conntrack адреса голосовых серверов Discord,
@@ -280,9 +281,6 @@ func (e *Env) learnVoice() {
 		}
 		found[fmt.Sprintf("%s:%d", dst, dport)] = true
 	}
-	if len(found) == 0 {
-		return
-	}
 	e.State.mu.Lock()
 	defer e.State.mu.Unlock()
 	now := time.Now()
@@ -301,7 +299,10 @@ func (e *Env) learnVoice() {
 	sort.Slice(e.State.Voice, func(i, j int) bool { return e.State.Voice[i].Seen.After(e.State.Voice[j].Seen) })
 	var keep []VoiceEP
 	for _, v := range e.State.Voice {
-		if len(keep) < 8 && now.Sub(v.Seen) < 7*24*time.Hour {
+		// порт проверяем ещё раз: в состоянии могли остаться адреса от старых версий
+		_, port, _ := net.SplitHostPort(v.Addr)
+		n, _ := strconv.Atoi(port)
+		if isVoicePort(n) && len(keep) < 8 && now.Sub(v.Seen) < 7*24*time.Hour {
 			keep = append(keep, v)
 		}
 	}
