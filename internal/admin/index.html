@@ -178,8 +178,8 @@ textarea{min-height:200px;font:14px/1.5 var(--mono)}
       <label for="s_tune_at">Время, ЧЧ:ММ</label><input id="s_tune_at" placeholder="04:00">
       <label for="s_tune_budget">Сколько может длиться</label><input id="s_tune_budget" placeholder="75m">
       <label for="s_candidates">Новых стратегий за ночь на сервис</label><input id="s_candidates" type="number" min="4" max="200">
-      <label class="check"><input type="checkbox" id="s_no_ts"><span>Подбирать и для компьютеров с Windows (без TCP timestamps).
-        Выключать, только если дома нет Windows.</span></label>
+      <label class="check"><input type="checkbox" id="s_no_ts"><span>Убирать TCP timestamps у всех устройств.
+        Тогда обход у них работает так же, как в проверках роутера. Выключать не нужно.</span></label>
       <label class="check"><input type="checkbox" id="s_tg"><span>Telegram через WebSocket</span></label>
       <h3>Что обходить</h3>
       <p class="small">YouTube и Discord включены всегда. Выключенный сервис не подбирается ночью и не проверяется сторожем.</p>

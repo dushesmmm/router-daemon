@@ -64,7 +64,8 @@ type Config struct {
 	Categories    []string `json:"categories"`
 	// NoTCPTimestamps – подбирать так, чтобы работало у клиентов без TCP timestamps (Windows):
 	// роутер выключает timestamps у своих соединений (пробы идут как от такого клиента),
-	// а tcp_ts перестаёт считаться обманкой. Только роутер.
+	// а tcp_ts перестаёт считаться обманкой. У клиентов timestamps срезаются из SYN (engine.Ruleset),
+	// чтобы DPI видел у них то же, что у проб. Только роутер.
 	NoTCPTimestamps bool           `json:"no_tcp_timestamps"` // что подбирать: youtube, discord
 	Targets         []probe.Target `json:"targets"`
 

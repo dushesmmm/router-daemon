@@ -276,7 +276,7 @@ YouTube, Discord, Telegram, Instagram и Pinterest работают без VPN, 
 | `candidates` | `36` | новых стратегий за ночь на категорию |
 | `watch_every` | `2m` | как часто сторож проверяет |
 | `tg_relay` | `true` | Telegram через WebSocket |
-| `no_tcp_timestamps` | `true` | подбирать с расчётом на компьютеры с Windows (подробно в AGENTS.md) |
+| `no_tcp_timestamps` | `true` | убирать TCP timestamps у всех устройств, чтобы обход у них работал так же, как в проверках роутера (подробно в AGENTS.md) |
 | `admin_token` | пусто | пароль на админку |
 | `notify_token`, `notify_chat` | пусто | Telegram-бот: пишет о переключениях и падениях, принимает команды `/status`, `/check`, `/tune`, `/rollback`, `/site`, `/vpn`, `/update`, `/log` (только от этого chat id) |
 | `fallback_on_hook` | пусто | скрипт запасного пути (например, пустить категорию через VPN) |

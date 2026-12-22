@@ -77,7 +77,16 @@ func FwUp(c config.Config) error {
 			port, _ = strconv.Atoi(p)
 		}
 	}
-	return NftApply(Ruleset(c, wan, port))
+	err = NftApply(Ruleset(c, wan, port))
+	if err != nil && c.NoTCPTimestamps {
+		// старый nft или ядро не умеют убирать опции TCP: обход важнее, ставим правила без этого
+		c.NoTCPTimestamps = false
+		if NftApply(Ruleset(c, wan, port)) == nil {
+			fmt.Fprintf(os.Stderr, "timestamps у клиентов не убираю: %v\n", err)
+			return nil
+		}
+	}
+	return err
 }
 
 // FwDown снимает таблицу ztune.

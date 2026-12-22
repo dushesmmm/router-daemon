@@ -606,6 +606,12 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 		return err
 	}
 	env.Log("info", "ztune %s запущен", version)
+	if runtime.GOOS == "linux" {
+		// после самообновления и смены настроек правила должны быть от этой версии, а движок не перезапускался
+		if err := engine.FwUp(c); err != nil {
+			env.Log("warn", "правила nftables не встали: %v", err)
+		}
+	}
 
 	var relay *tgrelay.Relay
 	if c.TGRelay {

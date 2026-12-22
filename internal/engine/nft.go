@@ -8,6 +8,9 @@ import (
 	"ztune/internal/mtproto"
 )
 
+// tsChain – цепочка, которая убирает TCP timestamps у клиентов.
+const tsChain = "no_timestamps"
+
 // nftSet превращает "80,443,3478-3481" в "{ 80, 443, 3478-3481 }".
 func nftSet(ports string) string {
 	parts := strings.Split(ports, ",")
@@ -59,6 +62,14 @@ func Ruleset(c config.Config, wan string, tgRelayPort int) string {
 	w("    oifname %q meta mark & %s == %s tcp dport 443 ct original packets 1-12 queue num %d bypass", wan, both, tm, c.QueueTest)
 	w("    oifname %q meta mark & %s == %s meta l4proto udp ct original packets 1-12 queue num %d bypass", wan, both, tm, c.QueueTest)
 	w("  }")
+	if c.NoTCPTimestamps {
+		// Срезаем timestamps из SYN клиентов: дальше соединение идёт без них, и DPI видит такие же пакеты,
+		// как у проб роутера. Иначе стратегия проходит проверку, а у клиентов с timestamps сайт рвётся.
+		w("  chain %s {", tsChain)
+		w("    type filter hook forward priority mangle; policy accept;")
+		w("    oifname %q tcp dport %s tcp flags & (syn | ack) == syn reset tcp option timestamp", wan, tcp)
+		w("  }")
+	}
 	w("  chain out_mark {")
 	w("    type route hook output priority mangle; policy accept;")
 	w("    meta mark & %s != 0 ct mark set ct mark | %s", tm, tm)
