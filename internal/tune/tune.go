@@ -34,6 +34,8 @@ type Env struct {
 	ApplyProd func(engine.Profiles) (rollback func() error, err error)
 	// Notify – уведомление наружу (Telegram-бот и т.п.), может быть nil.
 	Notify func(string)
+	// Applied вызывается, когда у категории сменилась боевая стратегия, может быть nil.
+	Applied func(cat string)
 
 	busy sync.Mutex // один подбор/переключение за раз
 
@@ -459,7 +461,7 @@ func (e *Env) profiles(cat, strat string) engine.Profiles {
 		if s := get(c); s != "" {
 			p.Extra[c] = s
 		} else {
-			p.Extra[c] = strategy.SeedLine("flowseal-general-tls")
+			p.Extra[c] = strategy.StartLine(c)
 		}
 	}
 	return p
@@ -500,6 +502,9 @@ func (e *Env) Apply(ctx context.Context, cat, strat, why string) error {
 	e.State.setActive(cat, strat)
 	e.State.mu.Unlock()
 	_ = e.State.Save()
+	if e.Applied != nil {
+		e.Applied(cat)
+	}
 	e.Log("info", "%s: применена стратегия (%s, проверка %.2f): %s", cat, why, score, strat)
 	e.notify("%s: новая стратегия (%s), проверка %.2f", cat, why, score)
 	return nil

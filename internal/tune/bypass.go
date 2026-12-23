@@ -40,7 +40,8 @@ func (e *Env) FindBypass(ctx context.Context, try func(context.Context, *netx.Di
 	// discord первым: его стратегия обслуживает общий список
 	for _, cat := range append([]string{"discord"}, e.Cfg.Categories...) {
 		line := active[cat]
-		if line == "" || seen[line] || ctx.Err() != nil {
+		if cat == "telegram" || line == "" || // её список - только домены ретранслятора
+			seen[line] || ctx.Err() != nil {
 			continue
 		}
 		seen[line] = true

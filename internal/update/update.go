@@ -356,7 +356,10 @@ func (cl *Client) Lists(ctx context.Context, c config.Config) (int, error) {
 		"discord.txt":   merge(DiscordDomains, discordRemote, user("discord-user.txt")),
 		"pinterest.txt": merge(PinterestDomains, user("pinterest-user.txt")),
 		// домены Cloudflare для Telegram-WS: без обхода DPI режет их по SNI
-		"general.txt": merge(GeneralDomains, cl.CFDomains(ctx), user("general-user.txt")),
+		config.TelegramList: merge(TelegramDomains, cl.CFDomains(ctx)),
+		// свои сайты, идут со стратегией Discord. web.telegram.org здесь для тех, кто выключил tg_relay,
+		// и чтобы список не был пустым: пустой nfqws2 понял бы как «любой сайт»
+		"general.txt": merge(TelegramDomains, user("general-user.txt")),
 	}
 	userFiles := []string{"youtube-user.txt", "discord-user.txt", "pinterest-user.txt", "general-user.txt"}
 	for cat, doms := range ExtraLists {
@@ -383,6 +386,15 @@ func (cl *Client) Lists(ctx context.Context, c config.Config) (int, error) {
 		}
 	}
 	return changed, nil
+}
+
+// EnsureTelegramList создаёт список доменов Telegram, если его ещё нет (обновились с версии, где он был в general.txt).
+func (cl *Client) EnsureTelegramList(ctx context.Context, c config.Config) error {
+	p := filepath.Join(c.ListDir, config.TelegramList)
+	if _, err := os.Stat(p); err == nil {
+		return nil
+	}
+	return config.WriteFileAtomic(p, []byte(strings.Join(merge(TelegramDomains, cl.CFDomains(ctx)), "\n")+"\n"), 0o644)
 }
 
 func merge(lists ...[]string) []string {

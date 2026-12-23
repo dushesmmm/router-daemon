@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"time"
 
 	"ztune/internal/probe"
@@ -167,6 +169,7 @@ func Load(path string) (Config, error) {
 	c := Default()
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
+		c.syncTelegram()
 		return c, nil
 	}
 	if err != nil {
@@ -189,7 +192,27 @@ func Load(path string) (Config, error) {
 			c.Targets = append(c.Targets, t)
 		}
 	}
+	c.syncTelegram()
 	return c, nil
+}
+
+// syncTelegram: категория telegram (стратегия для доменов ретранслятора) включается и выключается вместе с tg_relay.
+func (c *Config) syncTelegram() {
+	i := slices.Index(c.Categories, "telegram")
+	if c.TGRelay && i < 0 {
+		c.Categories = append(slices.Clone(c.Categories), "telegram")
+	} else if !c.TGRelay && i >= 0 {
+		c.Categories = slices.Delete(slices.Clone(c.Categories), i, i+1)
+	}
+}
+
+// TelegramList - хостлист с доменами Cloudflare, через которые ходит ретранслятор.
+const TelegramList = "telegram.txt"
+
+// tgDomains - домены из TelegramList без самого telegram.org.
+func (c Config) tgDomains() []string {
+	b, _ := os.ReadFile(filepath.Join(c.ListDir, TelegramList))
+	return slices.DeleteFunc(strings.Fields(string(b)), func(d string) bool { return strings.HasSuffix(d, "telegram.org") })
 }
 
 // DefaultSelfRepo – репозиторий с релизами router-daemon.
@@ -233,6 +256,9 @@ func (c Config) TargetsFor(cat string, light bool) []probe.Target {
 	var out []probe.Target
 	for _, t := range c.Targets {
 		if t.Category == cat && (!light || t.Light) {
+			if t.Kind == probe.KindTGWS && len(t.Endpoints) == 0 {
+				t.Endpoints = c.tgDomains()
+			}
 			out = append(out, t)
 		}
 	}

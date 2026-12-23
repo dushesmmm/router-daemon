@@ -43,3 +43,29 @@ func TestLoadOldSelfRepo(t *testing.T) {
 		}
 	}
 }
+
+func TestTelegramFollowsRelay(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	load := func(relay string) Config {
+		t.Helper()
+		_ = os.WriteFile(p, []byte(`{"tg_relay":`+relay+`,"list_dir":"`+filepath.ToSlash(dir)+`","categories":["youtube","discord"]}`), 0o600)
+		c, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	_ = os.WriteFile(filepath.Join(dir, TelegramList), []byte("web.telegram.org\na.co.uk\n"), 0o644)
+	c := load("true")
+	if len(c.Categories) != 3 || c.Categories[2] != "telegram" {
+		t.Fatal(c.Categories)
+	}
+	ts := c.TargetsFor("telegram", true)
+	if len(ts) != 2 || len(ts[0].Endpoints) != 1 || ts[0].Endpoints[0] != "a.co.uk" {
+		t.Fatalf("%+v", ts)
+	}
+	if c = load("false"); len(c.Categories) != 2 {
+		t.Fatal(c.Categories)
+	}
+}

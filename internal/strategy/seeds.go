@@ -15,6 +15,8 @@ var Seeds = []Seed{
 	// Flowseal general.bat, Discord Media / Domain TLS
 	{"flowseal-general-dc", "--payload=tls_client_hello --lua-desync=multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"},
 	{"flowseal-general-tls", "--payload=tls_client_hello --lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda"},
+	// 23.12.2026, домены Cloudflare для Telegram: 25 ответов из 25, с seqovl=681 канал глохнет после первого
+	{"telegram-md5", "--payload=tls_client_hello --lua-desync=hostfakesplit:host=ozon.ru:tcp_ts=-600000:tcp_md5:repeats=4"},
 	// Flowseal general (ALT).bat, Youtube
 	{"flowseal-alt-yt", "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=6 --lua-desync=fakedsplit:pos=1:tcp_ts=-600000:seqovl=620:nofake4:ip_id=zero:repeats=5"},
 	// Flowseal general (ALT).bat, Discord Media
@@ -43,6 +45,14 @@ func SeedLine(source string) string {
 		}
 	}
 	return ""
+}
+
+// StartLine - с чего начинает дополнительная категория, пока подбор ничего не выбрал.
+func StartLine(cat string) string {
+	if cat == "telegram" {
+		return SeedLine("telegram-md5")
+	}
+	return SeedLine("flowseal-general-tls")
 }
 
 // SeedStrategies разбирает встроенные стартовые стратегии.

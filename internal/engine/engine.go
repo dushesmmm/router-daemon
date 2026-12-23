@@ -56,7 +56,9 @@ type Profiles struct {
 }
 
 // ExtraTLS – дополнительные категории: TCP 443, TLS, список доменов <категория>.txt.
-var ExtraTLS = []string{"instagram", "whatsapp", "steam"}
+// telegram - домены Cloudflare для ретранслятора: со стратегией Discord их нельзя держать вместе, ночной подбор
+// меняет её по пробам Discord, а домены Telegram при этом могут закрыться (23.12.2026).
+var ExtraTLS = []string{"telegram", "instagram", "whatsapp", "steam"}
 
 // DefaultFixed – QUIC и голос Discord по Flowseal/рабочему конфигу 2026-11.
 func DefaultFixed() Profiles {
@@ -137,6 +139,18 @@ func ProdArgs(c config.Config, p Profiles) ([]string, error) {
 	if err := add([]string{"--name=youtube", "--filter-tcp=443", "--filter-l7=tls", list("youtube.txt")}, p.YouTube); err != nil {
 		return nil, fmt.Errorf("youtube: %w", err)
 	}
+	extra := func(cat string) error {
+		if err := add([]string{"--name=" + cat, "--filter-tcp=443", "--filter-l7=tls", list(cat + ".txt")}, p.Extra[cat]); err != nil {
+			return fmt.Errorf("%s: %w", cat, err)
+		}
+		return nil
+	}
+	// раньше discord: в general.txt от прежних версий лежат те же домены. Без файла списка nfqws2 не запустится
+	if _, err := os.Stat(filepath.Join(c.ListDir, config.TelegramList)); err == nil {
+		if err := extra("telegram"); err != nil {
+			return nil, err
+		}
+	}
 	if err := add([]string{"--name=discord", "--filter-tcp=443,2053,2083,2087,2096,8443", "--filter-l7=tls", list("discord.txt"), list("general.txt")}, p.Discord); err != nil {
 		return nil, fmt.Errorf("discord: %w", err)
 	}
@@ -144,8 +158,11 @@ func ProdArgs(c config.Config, p Profiles) ([]string, error) {
 		return nil, fmt.Errorf("pinterest: %w", err)
 	}
 	for _, cat := range ExtraTLS {
-		if err := add([]string{"--name=" + cat, "--filter-tcp=443", "--filter-l7=tls", list(cat + ".txt")}, p.Extra[cat]); err != nil {
-			return nil, fmt.Errorf("%s: %w", cat, err)
+		if cat == "telegram" {
+			continue
+		}
+		if err := extra(cat); err != nil {
+			return nil, err
 		}
 	}
 	if err := add([]string{"--name=quic", "--filter-udp=443", "--filter-l7=quic", list("youtube.txt"), list("discord.txt"), list("pinterest.txt")}, p.QUIC); err != nil {

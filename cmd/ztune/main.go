@@ -404,7 +404,11 @@ func cmdInit(ctx context.Context, c config.Config, cfgPath string) error {
 		p.Extra = map[string]string{}
 		for _, cat := range engine.ExtraTLS {
 			if slices.Contains(c.Categories, cat) {
-				p.Extra[cat] = pick(cat, "flowseal-general-tls")
+				if s := act[cat]; s != "" {
+					p.Extra[cat] = s
+				} else {
+					p.Extra[cat] = strategy.StartLine(cat)
+				}
 			}
 		}
 		args, err := engine.ProdArgs(c, p)
@@ -587,6 +591,7 @@ func nextAt(hhmm string, now time.Time) time.Time {
 
 // refreshProd после самообновления добавляет в боевой конфиг профиль, которого в старой версии не было.
 func refreshProd(ctx context.Context, env *tune.Env) {
+	refreshTelegram(ctx, env)
 	if env.Prod == nil || !engine.HasWindow(env.Cfg) {
 		return
 	}
@@ -597,6 +602,28 @@ func refreshProd(ctx context.Context, env *tune.Env) {
 	}
 	if err := env.Apply(ctx, "youtube", cur, "новый профиль после обновления"); err != nil {
 		env.Log("warn", "профиль для закрытых адресов YouTube не встал: %v", err)
+	}
+}
+
+// refreshTelegram ставит профиль telegram, если боевой конфиг записан версией, где его ещё не было.
+func refreshTelegram(ctx context.Context, env *tune.Env) {
+	if env.Prod == nil || !slices.Contains(env.Cfg.Categories, "telegram") {
+		return
+	}
+	b, err := os.ReadFile(filepath.Join(env.Cfg.StateDir, engine.ProdArgsFile))
+	if err != nil || strings.Contains(string(b), "--name=telegram") {
+		return
+	}
+	if err := update.NewClient(env.Cfg).EnsureTelegramList(ctx, env.Cfg); err != nil {
+		env.Log("warn", "список доменов Telegram: %v", err)
+		return
+	}
+	line := env.State.Snapshot().Active["telegram"]
+	if line == "" {
+		line = strategy.StartLine("telegram")
+	}
+	if err := env.Apply(ctx, "telegram", line, "своя стратегия вместо общей с Discord"); err != nil {
+		env.Log("warn", "профиль Telegram не встал: %v", err)
 	}
 }
 
@@ -622,6 +649,11 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 				env.Log("error", "telegram-ws: %v", err)
 			}
 		}()
+		env.Applied = func(cat string) {
+			if cat == "telegram" {
+				relay.RetryCF()
+			}
+		}
 	}
 
 	busy := &atomic.Bool{}
@@ -629,6 +661,9 @@ func daemon(ctx context.Context, c config.Config, cfgPath string) error {
 	busyWhat.Store("")
 	sites := vpnsites.New(c.StateDir, c.ListDir) // один на админку и бота: внутри замок на запись
 	fixer := sitefix.New(env, sites)
+	if runtime.GOOS == "linux" && env.VPNConfigured() {
+		go siteRoutes(ctx, c, sites)
+	}
 	srv := &admin.Server{Cfg: c, Env: env, Relay: relay, Version: version, Started: time.Now(), Busy: busy, BusyWhat: busyWhat,
 		CfgPath: cfgPath, Sites: sites, Fixer: fixer,
 		Restart: func() {
@@ -854,4 +889,27 @@ func selftestDCs(args []string) []int {
 		return []int{2, 4}
 	}
 	return out
+}
+
+// siteRoutes держит в туннеле настоящие адреса сайтов, которым включён VPN (vpnsites.Router).
+func siteRoutes(ctx context.Context, c config.Config, sites *vpnsites.Store) {
+	d := netx.New(netx.Options{})
+	r := &vpnsites.Router{Sites: sites, File: filepath.Join(c.RunDir, "site-routes.txt"), Run: vpnsites.IPRoute,
+		Resolve: func(ctx context.Context, h string) []string {
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			ips, _ := d.LookupVia(ctx, "https://1.1.1.1/dns-query", h)
+			return ips
+		}}
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		r.Sync(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-sites.Changed():
+		}
+	}
 }

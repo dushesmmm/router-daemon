@@ -33,6 +33,7 @@ const (
 	KindWS           Kind = "ws"            // WebSocket-апгрейд (gateway.discord.gg)
 	KindVoice        Kind = "voice"         // UDP IP Discovery к голосовому серверу Discord
 	KindMTProto      Kind = "mtproto"       // req_pq_multi к DC Telegram
+	KindTGWS         Kind = "tg-ws"         // WebSocket к DC (URL - номер) через домены Cloudflare из Endpoints
 	KindPinImage     Kind = "pin-image"     // страница Pinterest → картинка i.pinimg.com → скачать
 	KindQUIC         Kind = "quic"          // QUIC Initial на URL:443 (хост), ждём ответ сервера
 )
@@ -90,6 +91,9 @@ func DefaultTargets() []Target {
 		{Name: "dc-api", Category: "discord", Kind: KindGet, URL: "https://discord.com/api/v9/gateway", MinBytes: 0},
 		{Name: "dc-gw", Category: "discord", Kind: KindWS, URL: "wss://gateway.discord.gg/?v=10&encoding=json", Light: true},
 		{Name: "dc-cdn", Category: "discord", Kind: KindGet, URL: "https://cdn.discordapp.com/embed/avatars/0.png", MinBytes: 0},
+		// Telegram через Cloudflare; домены подставляет config.TargetsFor
+		{Name: "tg-dc2", Category: "telegram", Kind: KindTGWS, URL: "2", Light: true, Timeout: 25 * time.Second},
+		{Name: "tg-dc4", Category: "telegram", Kind: KindTGWS, URL: "4", Light: true, Timeout: 25 * time.Second},
 		{Name: "dc-voice", Category: "discord-voice", Kind: KindVoice, Light: true},
 		// из России www.pinterest.com отвечает 302 на ru.pinterest.com, поэтому главное – ru.
 		// pin-www проверяет только, что рукопожатие с www проходит (редирект засчитывается).
@@ -150,6 +154,8 @@ func (p *Prober) Run(ctx context.Context, t Target) Result {
 		r = p.voice(ctx, t.Endpoints)
 	case KindMTProto:
 		r = p.mtproto(ctx, t.Endpoints)
+	case KindTGWS:
+		r = p.tgws(ctx, t.URL, t.Endpoints)
 	case KindPinImage:
 		r = p.pinImage(ctx, t)
 	case KindPageAsset:

@@ -52,7 +52,7 @@ var ExtraLists = map[string][]string{
 	"steam":     SteamDomains,
 }
 
-// GeneralDomains – прочее, что идёт со стратегией Discord. Сюда же WebSocket Telegram.
-var GeneralDomains = []string{
+// TelegramDomains – WebSocket Telegram; к ним добавляются домены Cloudflare (CFDomains).
+var TelegramDomains = []string{
 	"web.telegram.org",
 }

@@ -40,12 +40,16 @@ type Store struct {
 	bypass string // bypass-sites.txt («домен категория»)
 	lists  string // каталог хостлистов nfqws2
 	mu     sync.Mutex
+	kick   chan struct{}
 }
+
+// Changed - сигнал, что список сайтов поменялся.
+func (s *Store) Changed() <-chan struct{} { return s.kick }
 
 // New - список в каталоге состояния ztune.
 func New(stateDir, listDir string) *Store {
 	return &Store{Path: filepath.Join(stateDir, "vpn-sites.txt"), Script: filepath.Join(stateDir, "vpn.sh"),
-		bypass: filepath.Join(stateDir, bypassFile), lists: listDir}
+		bypass: filepath.Join(stateDir, bypassFile), lists: listDir, kick: make(chan struct{}, 1)}
 }
 
 // домен из двух и более частей; зона не из одних цифр, поэтому IP сюда не проходит
@@ -146,6 +150,10 @@ func (s *Store) change(ctx context.Context, f func([]Site) []Site) error {
 		_ = config.WriteFileAtomic(s.Path, old, 0o644)
 		_ = s.apply(ctx)
 		return err
+	}
+	select {
+	case s.kick <- struct{}{}:
+	default:
 	}
 	return nil
 }

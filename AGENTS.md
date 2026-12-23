@@ -249,7 +249,7 @@ zapret2, блобы и списки роутер обновляет сам ка�
 | `internal/engine` | аргументы nfqws2 для боя и теста, nftables, запуск тестового движка, перезапуск боевого |
 | `internal/tune` | состояние (рейтинг, активные, история, журнал), подбор, Apply с откатом, сторож, голосовые адреса из conntrack |
 | `internal/update` | обновления zapret2/блобов/списков/CF-доменов/себя, встроенные списки доменов |
-| `internal/tgrelay` | ретранслятор Telegram: obfuscated2 → WS `kws{N}.web.telegram.org/apiws` → CF → прямой TCP |
+| `internal/tgrelay` | ретранслятор Telegram: obfuscated2 → WS `kws{N}.web.telegram.org/apiws` → CF → прямой TCP; проверка доменов CF |
 | `internal/pins` | подмена адресов ytimg, Instagram и мастерской Steam, которые режутся по IP |
 | `internal/admin` | HTTP API и страница `index.html` (встроена через embed, без внешних CDN и шрифтов) |
 | `internal/sysinfo` | загрузка CPU, память, живы ли nfqws2 и sing-box (из /proc) для админки |
@@ -299,7 +299,15 @@ zapret2, блобы и списки роутер обновляет сам ка�
   Чужой SNI Vercel не принимает (TLS рвётся), поэтому у группы pins поле `SNI: "vercel.app"`, и проверка
   доступности идёт с ним, а не с www.google.com. Подменяется весь домен vercel.app.
 - Прямые IP Telegram (149.154.x, 91.108.x) режутся по TCP. Работает только путь через Cloudflare-домены,
-  и только с обходом SNI (их домены в general.txt).
+  и только с обходом SNI (их домены в telegram.txt).
+- У Telegram своя категория `telegram` (список `telegram.txt`, профиль раньше discord). Включается вместе с `tg_relay`
+  (`config.syncTelegram`), в `categories` её писать не нужно. До 23.12.2026 домены шли со стратегией Discord: ночной подбор
+  сменил её по пробам Discord, и Telegram лёг.
+- Открывшийся WebSocket и даже первый ответ не доказывают, что стратегия годится для Telegram: с `multisplit:seqovl=681` канал
+  глох после первого ответа на всех доменах, с `hostfakesplit:…:tcp_md5` прошло 25 из 25 (23.12.2026). Поэтому проба `tg-ws` и
+  проверка доменов в релее (`tgrelay/health.go`, раз в 10 минут) ведут разговор из 12 запросов (`mtproto.Talk`).
+- После сорванного TLS с запрещённым именем провайдер на минуту-другую закрывает и сам адрес Cloudflare, даже для TCP. Замеры
+  пачками по одним адресам врут: брать разные домены, хорошие стратегии мерить первыми, плохие последними.
 - github.com с роутера может не открываться по TCP, а api.github.com, raw.githubusercontent.com
   и release-assets.githubusercontent.com работают. Поэтому файлы релизов качаются через API
   (`assets[].url` + `Accept: application/octet-stream`), обычная ссылка запасная.
@@ -328,7 +336,7 @@ zapret2, блобы и списки роутер обновляет сам ка�
   последние 10 минут, каждый живёт до 20 с. Рукопожатие MTProto из пула 0,53 с против 1,6-1,9 с на новом.
 - Релей видит Telegram, только если клиент подключается напрямую. Если в клиенте прописан сторонний прокси,
   трафик идёт на него, и релей не помогает.
-- Дополнительные категории (`engine.ExtraTLS`): instagram и whatsapp. У каждой свой список `<категория>.txt`
+- Дополнительные категории (`engine.ExtraTLS`): telegram, instagram, whatsapp, steam. У каждой свой список `<категория>.txt`
   (`update.ExtraLists`), свой профиль nfqws2 и своя стратегия в `Active`. Пробы CDN имеют тип `page-asset`.
   static.cdninstagram.com режется отдельно от сайта, поэтому у ig-cdn вес 2.
 - Сайты Meta отвечают 400 без заголовков `Sec-Fetch-Mode/Dest/Site`, поэтому пробы их шлют. Чат WhatsApp идёт
@@ -380,6 +388,10 @@ zapret2, блобы и списки роутер обновляет сам ка�
   «домен сеть», сеть all, vpn или lan). `vpn.sh sites` пишет `user-vpn.json` и `user-lan.json`, sing-box сам
   перечитывает их, а для lan добавляет записи dnsmasq. Сайт «только lan» в VPN-подсети резолвится через DoH
   1.1.1.1 (сервер `plain`): dnsmasq отдал бы ему адрес fakeip, и сайт там не открылся бы.
+- Браузер со своим DNS или со старым адресом в памяти идёт на настоящий адрес сайта, мимо fakeip (ubet.kz, 23.12.2026: curl 200, в
+  Chrome `ERR_CONNECTION_RESET`). Поэтому `vpnsites.Router` раз в минуту и при смене списка ставит в таблицу 121 маршруты на
+  адреса сайтов сетей all и lan (сам домен и www, через DoH 1.1.1.1), sing-box отбирает нужное по имени. Поставленное лежит в
+  `/tmp/ztune/site-routes.txt`. Прочие поддомены на других адресах так не ловятся. Кто куда ходит, видно в `/proc/net/nf_conntrack`.
 - sing-box 1.13 требует `route.default_domain_resolver`, иначе FATAL при проверке.
 
 ### Сайт не открывается (internal/sitefix)

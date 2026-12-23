@@ -23,7 +23,7 @@ var profileCats = map[string][]string{
 	"Youtube":       {"youtube"},
 	"Googlevideo":   {"youtube"},
 	"Discord Media": {"discord"},
-	"Domain TLS":    {"discord", "pinterest", "instagram", "whatsapp", "steam"},
+	"Domain TLS":    {"discord", "pinterest", "instagram", "whatsapp", "steam", "telegram"},
 }
 
 // Seed – стратегия из батника.

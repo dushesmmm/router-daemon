@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -49,6 +50,7 @@ const (
 	opPong      = 10
 	backoff     = 5 * time.Minute // первая пауза; при повторных отказах удваивается до maxBackoff
 	maxBackoff  = time.Hour
+	cfBackoff   = 2 * time.Minute // столько провайдер держит адрес Cloudflare закрытым после сорванного TLS
 )
 
 // Stats – счётчики для админки.
@@ -73,6 +75,7 @@ type Relay struct {
 	tlsC    tls.ClientSessionCache // возобновление TLS-сессий: повторный вход к Cloudflare на круг короче
 	logged  map[string]time.Time   // вид ошибки → когда писали в журнал
 	stats   Stats
+	recheck chan struct{} // проверить домены Cloudflare сейчас
 }
 
 // New создаёт ретранслятор.
@@ -81,14 +84,26 @@ func New(listen string, d *netx.Dialer, logf func(string)) *Relay {
 		logf = func(string) {}
 	}
 	return &Relay{Listen: listen, D: d, Log: logf, cfRTT: map[string]time.Duration{}, blocked: map[string]time.Time{}, fails: map[string]int{}, logged: map[string]time.Time{},
-		pool: newPool(), tlsC: tls.NewLRUClientSessionCache(64)}
+		recheck: make(chan struct{}, 1), pool: newPool(), tlsC: tls.NewLRUClientSessionCache(64)}
 }
 
 // SetCF обновляет список Cloudflare-доменов.
 func (r *Relay) SetCF(domains []string) {
 	r.mu.Lock()
+	same := slices.Equal(r.cf, domains)
 	r.cf = append([]string(nil), domains...)
 	r.mu.Unlock()
+	if !same {
+		r.kick()
+	}
+}
+
+// kick просит watchCF проверить домены, не дожидаясь срока.
+func (r *Relay) kick() {
+	select {
+	case r.recheck <- struct{}{}:
+	default:
+	}
 }
 
 // Stats возвращает счётчики.
@@ -114,6 +129,7 @@ func (r *Relay) Serve(ctx context.Context) error {
 	// Поэтому доступность проверяется только в фоне, а соединения клиентов
 	// идут на прямой WS, лишь когда проверка его подтвердила.
 	go r.watchWS(ctx)
+	go r.watchCF(ctx)
 	go r.janitor(ctx)
 	for {
 		c, err := ln.Accept()
@@ -159,6 +175,9 @@ func (r *Relay) block(key string) {
 	if d > maxBackoff {
 		d = maxBackoff
 	}
+	if strings.HasPrefix(key, "cf:") {
+		d = cfBackoff
+	}
 	r.blocked[key] = time.Now().Add(d)
 	r.mu.Unlock()
 }
@@ -184,6 +203,22 @@ func (r *Relay) watchWS(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(10 * time.Minute):
+		}
+	}
+}
+
+// RetryCF снимает паузы с доменов Cloudflare: стратегия сменилась, прежние отказы ничего не значат.
+func (r *Relay) RetryCF() {
+	defer r.kick()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, d := range r.cf {
+		silent.Delete(d)
+	}
+	for k := range r.blocked {
+		if strings.HasPrefix(k, "cf:") {
+			delete(r.blocked, k)
+			delete(r.fails, k)
 		}
 	}
 }
@@ -327,11 +362,18 @@ func wsHosts(dc int, media bool) []string {
 	return []string{h}
 }
 
+// errTCP - не дошли до адреса; стратегия обхода на это не влияет.
+var errTCP = errors.New("tcp")
+
+// IsTCP - соединение не открылось ещё до TLS.
+func IsTCP(err error) bool { return errors.Is(err, errTCP) }
+
 // wsConn – клиентская сторона WebSocket поверх TLS.
 type wsConn struct {
-	c  net.Conn
-	br *bufio.Reader
-	wm sync.Mutex
+	c   net.Conn
+	br  *bufio.Reader
+	dom string // домен Cloudflare, "" - прямой WS
+	wm  sync.Mutex
 }
 
 // openWS: TCP к addr, TLS с SNI host, апгрейд на /apiws. Пробует хосты по очереди.
@@ -352,7 +394,7 @@ func (r *Relay) upgrade(ctx context.Context, addr, host string) (*wsConn, error)
 	defer cancel()
 	raw, err := r.D.DialTCP(ctx, net.JoinHostPort(addr, "443"))
 	if err != nil {
-		return nil, fmt.Errorf("%s: tcp: %w", host, err)
+		return nil, fmt.Errorf("%s: %w: %w", host, errTCP, err)
 	}
 	dl, _ := ctx.Deadline()
 	_ = raw.SetDeadline(dl)
@@ -402,20 +444,32 @@ func (r *Relay) upgrade(ctx context.Context, addr, host string) (*wsConn, error)
 	return &wsConn{c: tc, br: br}, nil
 }
 
-// openCF пробует Cloudflare-домены: сначала самые быстрые по прошлым замерам.
-func (r *Relay) openCF(ctx context.Context, dc int) (*wsConn, string, error) {
+// order - домены Cloudflare в порядке проб: быстрые, ещё не пробованные, в конце те, что молчат.
+func (r *Relay) order() []string {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	doms := append([]string(nil), r.cf...)
-	rtt := r.cfRTT
+	mute := map[string]bool{}
+	for _, d := range doms {
+		mute[d] = Silent(d)
+	}
 	sort.SliceStable(doms, func(i, j int) bool {
-		a, aok := rtt[doms[i]]
-		b, bok := rtt[doms[j]]
+		if mi, mj := mute[doms[i]], mute[doms[j]]; mi != mj {
+			return mj
+		}
+		a, aok := r.cfRTT[doms[i]]
+		b, bok := r.cfRTT[doms[j]]
 		if aok != bok {
 			return aok
 		}
 		return a < b
 	})
-	r.mu.Unlock()
+	return doms
+}
+
+// openCF пробует Cloudflare-домены: сначала самые быстрые по прошлым замерам.
+func (r *Relay) openCF(ctx context.Context, dc int) (*wsConn, string, error) {
+	doms := r.order()
 	if len(doms) == 0 {
 		return nil, "", errors.New("нет CF-доменов")
 	}
@@ -440,6 +494,7 @@ func (r *Relay) openCF(ctx context.Context, dc int) (*wsConn, string, error) {
 		r.mu.Lock()
 		r.cfRTT[d] = time.Since(start)
 		r.mu.Unlock()
+		ws.dom = d
 		return ws, d, nil
 	}
 	if last == nil {
@@ -527,6 +582,8 @@ func (r *Relay) pipeWS(client net.Conn, ws *wsConn, header []byte, sent bool) {
 			return
 		}
 	}
+	start := time.Now()
+	var asked, answered atomic.Bool
 	done := make(chan struct{}, 2)
 	go func() { // клиент → WS
 		defer func() { done <- struct{}{} }()
@@ -542,6 +599,9 @@ func (r *Relay) pipeWS(client net.Conn, ws *wsConn, header []byte, sent bool) {
 		buf := make([]byte, 64<<10)
 		for {
 			n, err := client.Read(buf)
+			if n > 0 {
+				asked.Store(true)
+			}
 			if n > 0 && !send(split.Push(buf[:n])) {
 				return
 			}
@@ -560,6 +620,7 @@ func (r *Relay) pipeWS(client net.Conn, ws *wsConn, header []byte, sent bool) {
 			}
 			switch op {
 			case opBinary, opCont, opText:
+				answered.Store(true)
 				if _, err := client.Write(p); err != nil {
 					done <- struct{}{}
 					return
@@ -574,4 +635,8 @@ func (r *Relay) pipeWS(client net.Conn, ws *wsConn, header []byte, sent bool) {
 		done <- struct{}{}
 	}()
 	<-done
+	// клиент спрашивал, ждал и ушёл без единого байта: домен не доводит данные до Telegram
+	if ws.dom != "" && asked.Load() && !answered.Load() && time.Since(start) > replyWait {
+		silent.Store(ws.dom, time.Now())
+	}
 }

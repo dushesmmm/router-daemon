@@ -110,19 +110,42 @@ const (
 // Handshake делает req_pq_multi → resPQ по abridged-транспорту на уже открытом соединении.
 // "ok" – DC ответил правильно, иначе код причины.
 func Handshake(ctx context.Context, conn net.Conn, dc int) string {
+	wait := 6 * time.Second
 	if dl, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(dl)
-	} else {
-		_ = conn.SetDeadline(time.Now().Add(6 * time.Second))
+		wait = time.Until(dl)
 	}
+	_, st := Talk(ctx, conn, dc, 1, wait)
+	return st
+}
+
+// Talk повторяет req_pq_multi → resPQ n раз в одном соединении, на каждый ответ ждёт не дольше wait.
+// Возвращает число верных ответов и "ok" или код причины. Один ответ ещё не значит, что канал живой:
+// провайдер может заглушить его после первых пакетов.
+func Talk(ctx context.Context, conn net.Conn, dc, n int, wait time.Duration) (int, string) {
 	header, enc, dec := MakeHeader(dc)
+	for i := 0; i < n; i++ {
+		dl := time.Now().Add(wait)
+		if d, ok := ctx.Deadline(); ok && d.Before(dl) {
+			dl = d
+		}
+		_ = conn.SetDeadline(dl)
+		if st := ask(conn, header, enc, dec); st != "ok" {
+			return i, st
+		}
+		header = nil // только в начале соединения
+	}
+	return n, "ok"
+}
+
+func ask(conn net.Conn, header []byte, enc, dec cipher.Stream) string {
 	nonce := make([]byte, 16)
 	_, _ = rand.Read(nonce)
 	body := make([]byte, 4+16)
 	binary.LittleEndian.PutUint32(body, reqPQMulti)
 	copy(body[4:], nonce)
 	msg := make([]byte, 8+8+4)
-	binary.LittleEndian.PutUint64(msg[8:], uint64(time.Now().Unix()<<32))
+	now := time.Now()
+	binary.LittleEndian.PutUint64(msg[8:], uint64(now.Unix()<<32|int64(now.Nanosecond())&^3))
 	binary.LittleEndian.PutUint32(msg[16:], uint32(len(body)))
 	msg = append(msg, body...)
 	pkt := append([]byte{byte(len(msg) / 4)}, msg...)
