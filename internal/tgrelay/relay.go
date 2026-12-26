@@ -253,8 +253,14 @@ func (r *Relay) handle(ctx context.Context, client net.Conn) {
 		dc, media = -dc, true
 	}
 	if _, known := mtproto.DataCenters[dc]; !known {
-		r.passthrough(ctx, client, orig, header)
-		return
+		// Telegram для Android без прокси оставляет на месте номера случайные байты: DC виден только по адресу
+		dc, media = mtproto.DCByAddr(orig), false
+		if dc == 0 {
+			r.logRare("dc", "telegram-ws: не знаю DC для "+orig+", иду напрямую")
+			r.passthrough(ctx, client, orig, header)
+			return
+		}
+		header = mtproto.SetDC(header, dc)
 	}
 	label := fmt.Sprintf("DC%d", dc)
 	if media {
@@ -323,6 +329,7 @@ func (r *Relay) passthrough(ctx context.Context, client net.Conn, orig string, f
 	}
 	up, err := r.D.DialTCP(ctx, orig)
 	if err != nil {
+		r.logRare("pass", "telegram-ws: напрямую к "+orig+" не вышло: "+err.Error())
 		return
 	}
 	defer up.Close()
