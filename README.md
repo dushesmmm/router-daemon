@@ -280,7 +280,7 @@ YouTube, Discord, Telegram, Instagram и Pinterest работают без VPN, 
 | `tg_relay` | `true` | Telegram через WebSocket |
 | `no_tcp_timestamps` | `true` | убирать TCP timestamps у всех устройств, чтобы обход у них работал так же, как в проверках роутера (подробно в AGENTS.md) |
 | `admin_token` | пусто | пароль на админку |
-| `notify_token`, `notify_chat` | пусто | Telegram-бот: пишет о переключениях и падениях, принимает команды `/status`, `/check`, `/tune`, `/rollback`, `/site`, `/vpn`, `/update`, `/log` (только от этого chat id) |
+| `notify_token`, `notify_chat` | пусто | Telegram-бот: пишет о переключениях и падениях, принимает команды `/status`, `/check`, `/tune`, `/rollback`, `/site`, `/vpn`, `/update`, `/log` (только от этого chat id). Если провайдер закрыл все адреса Telegram, боту нужен VPN |
 | `fallback_on_hook` | пусто | скрипт запасного пути (например, пустить категорию через VPN) |
 
 ## Обновление

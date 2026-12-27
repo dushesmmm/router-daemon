@@ -1,7 +1,8 @@
 // Package notify – Telegram-бот: уведомления и команды (если настроен).
 //
 // С роутера api.telegram.org напрямую часто не открывается (провайдер режет IP Telegram),
-// поэтому запросы идут сначала через прокси VPN-подсети, если он есть, потом напрямую.
+// поэтому запросы идут сначала через прокси VPN-подсети, если он есть, потом напрямую
+// через первый ответивший адрес Telegram (direct.go).
 package notify
 
 import (
@@ -9,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -32,12 +34,21 @@ func New(token, chat, proxy string) *Telegram {
 	t := &Telegram{Token: token, Chat: chat}
 	if proxy != "" {
 		if u, err := url.Parse(proxy); err == nil {
-			t.clients = append(t.clients, &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u)}})
+			t.clients = append(t.clients, &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u),
+				TLSHandshakeTimeout: dialTimeout, IdleConnTimeout: 60 * time.Second}})
 		}
 	}
-	t.clients = append(t.clients, &http.Client{Transport: &http.Transport{}})
+	t.clients = append(t.clients, directClient(&net.Dialer{}, directEndpoints, nil))
 	return t
 }
+
+// shortCall - сколько ждать один путь. На getUpdates не действует: он сам держит соединение 50 с.
+var shortCall = 15 * time.Second
+
+// apiError - Telegram ответил отказом: путь рабочий, другой не поможет.
+type apiError struct{ method, text string }
+
+func (e *apiError) Error() string { return e.method + ": " + e.text }
 
 // call – метод Bot API; перебирает пути, начиная с последнего удачного.
 func (t *Telegram) call(ctx context.Context, method string, form url.Values, out any) error {
@@ -45,12 +56,20 @@ func (t *Telegram) call(ctx context.Context, method string, form url.Values, out
 	start := int(t.good.Load())
 	for i := range t.clients {
 		k := (start + i) % len(t.clients)
-		err := t.callVia(ctx, t.clients[k], method, form, out)
-		if err == nil {
+		c, cancel := ctx, context.CancelFunc(func() {})
+		if method != "getUpdates" {
+			c, cancel = context.WithTimeout(ctx, shortCall)
+		}
+		err := t.callVia(c, t.clients[k], method, form, out)
+		cancel()
+		var ae *apiError
+		if err == nil || errors.As(err, &ae) {
 			t.good.Store(int32(k))
-			return nil
+			return err
 		}
 		last = err
+		// время вышло на этом пути: следующий вызов начнёт с другого
+		t.good.Store(int32((k + 1) % len(t.clients)))
 		if ctx.Err() != nil {
 			break
 		}
@@ -60,7 +79,7 @@ func (t *Telegram) call(ctx context.Context, method string, form url.Values, out
 
 func (t *Telegram) callVia(ctx context.Context, cl *http.Client, method string, form url.Values, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		"https://api.telegram.org/bot"+t.Token+"/"+method, strings.NewReader(form.Encode()))
+		"https://"+apiHost+"/bot"+t.Token+"/"+method, strings.NewReader(form.Encode()))
 	if err != nil {
 		return err
 	}
@@ -84,7 +103,7 @@ func (t *Telegram) callVia(ctx context.Context, cl *http.Client, method string, 
 		return fmt.Errorf("%s: HTTP %d", method, resp.StatusCode)
 	}
 	if !r.OK {
-		return fmt.Errorf("%s: %s", method, r.Description)
+		return &apiError{method, r.Description}
 	}
 	if out != nil {
 		return json.Unmarshal(r.Result, out)
