@@ -132,7 +132,7 @@ func ProdArgs(c config.Config, p Profiles) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("youtube: %w", err)
 		}
-		if w := windowProfile(c, s.Args()); w != nil {
+		if w := windowProfile(c, "youtube-window", s.Args()); w != nil {
 			profiles = append(profiles, w)
 		}
 	}
@@ -186,6 +186,13 @@ func ProdArgs(c config.Config, p Profiles) ([]string, error) {
 // TestArgs – аргументы тестового экземпляра для одной TLS-стратегии (без хостлистов).
 func TestArgs(c config.Config, luaDir string, s strategy.Strategy) []string {
 	args := GlobalArgs(c, luaDir)
+	// закрытые адреса Google кандидат проходит с тем же окном, что и в бою. Без этого подбор YouTube бракует все
+	// стратегии подряд, когда видео отдаётся с такого адреса. Имя не youtube*: по нему ProdRunning узнаёт боевой
+	if len(WindowNets(c)) > 0 {
+		if w := windowProfile(c, "test-window", s.Args()); w != nil {
+			args = append(append(args, w...), "--new")
+		}
+	}
 	args = append(args, "--filter-tcp=443", "--filter-l7=tls")
 	return append(args, s.Args()...)
 }

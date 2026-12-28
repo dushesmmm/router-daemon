@@ -53,6 +53,7 @@ func Ruleset(c config.Config, wan string, tgRelayPort int) string {
 	if len(win) > 0 {
 		// wssize_fixer правит окно в каждом исходящем пакете, поэтому без ограничения по числу пакетов
 		w("    oifname %q meta mark & %s == 0 ip daddr @yt_window tcp dport 443 queue num %d bypass", wan, both, c.QueueProd)
+		w("    oifname %q meta mark & %s == %s ip daddr @yt_window tcp dport 443 queue num %d bypass", wan, both, tm, c.QueueTest)
 	}
 	// боевая очередь: всё, кроме своего и тестового
 	w("    oifname %q meta mark & %s == 0 tcp dport %s ct original packets 1-12 queue num %d bypass", wan, both, tcp, c.QueueProd)

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"ztune/internal/config"
+	"ztune/internal/strategy"
 )
 
 func TestWindow(t *testing.T) {
@@ -33,14 +34,22 @@ func TestWindow(t *testing.T) {
 	if b, _ := os.ReadFile(windowPath(c)); len(b) == 0 {
 		t.Fatal("список адресов не должен быть пустым")
 	}
+	test := func() string { return strings.Join(TestArgs(c, "lua", strategy.MustParse(p.YouTube)), " ") }
+	if strings.Contains(test(), "wssize_fixer") {
+		t.Fatal("без закрытых адресов тестовому движку окно не нужно")
+	}
 	if strings.Contains(Ruleset(c, "wan", 0), "yt_window") {
 		t.Fatal("без адресов правила не нужны")
 	}
 	if err := WriteWindowNets(c, []string{"173.194.6.224/27"}); err != nil {
 		t.Fatal(err)
 	}
+	// подбор должен мерить то же, что работает в бою; ProdRunning ищет --name=youtube и не должен принять тест за бой
+	if a := test(); !strings.Contains(a, "wssize_fixer") || !strings.Contains(a, " --new --filter-tcp=443") || strings.Contains(a, "--name=youtube") {
+		t.Fatal(a)
+	}
 	r := Ruleset(c, "wan", 0)
-	if strings.Count(r, "@yt_window") != 2 || !strings.Contains(r, "173.194.6.224/27") || strings.Contains(r, "192.0.2.1") {
+	if strings.Count(r, "@yt_window") != 3 || !strings.Contains(r, "173.194.6.224/27") || strings.Contains(r, "192.0.2.1") {
 		t.Fatal(r)
 	}
 }

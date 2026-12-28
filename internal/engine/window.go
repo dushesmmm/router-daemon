@@ -66,7 +66,7 @@ func HasWindow(c config.Config) bool {
 }
 
 // windowProfile – профиль для адресов из WindowList, nil – не поддерживается.
-func windowProfile(c config.Config, strat []string) []string {
+func windowProfile(c config.Config, name string, strat []string) []string {
 	if len(strat) == 0 || !HasWindow(c) {
 		return nil
 	}
@@ -75,6 +75,6 @@ func windowProfile(c config.Config, strat []string) []string {
 			return nil
 		}
 	}
-	return append([]string{"--name=youtube-window", "--filter-tcp=443", "--ipset=" + filepath.ToSlash(windowPath(c)),
+	return append([]string{"--name=" + name, "--filter-tcp=443", "--ipset=" + filepath.ToSlash(windowPath(c)),
 		"--out-range=a", "--lua-desync=wssize_fixer:wsize=1:scale=1", "--out-range=-d8"}, strat...)
 }

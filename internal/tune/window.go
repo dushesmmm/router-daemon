@@ -15,6 +15,7 @@ import (
 
 	"ztune/internal/engine"
 	"ztune/internal/netx"
+	"ztune/internal/probe"
 )
 
 // Поиск адресов Google, закрытых целиком (см. engine/window.go). Смотрим, к каким адресам ходят устройства
@@ -96,16 +97,44 @@ func tlsCut(ctx context.Context, d *netx.Dialer, ip string) (cut, dead bool) {
 
 // LearnWindow - один заход. Вызывается часто, поэтому без новых адресов ничего не делает.
 func (e *Env) LearnWindow(ctx context.Context) {
-	if e.Prod == nil || !engine.HasWindow(e.Cfg) || !e.busy.TryLock() {
+	if !e.busy.TryLock() {
 		return
 	}
 	defer e.busy.Unlock()
+	e.learnWindow(ctx, false)
+}
+
+// videoGroups - группы адресов, с которых видео отдают нашей пробе. Сеть тут любая, не только googleNets.
+func (e *Env) videoGroups(ctx context.Context) map[string]string {
+	out := map[string]string{}
+	for _, h := range probe.VideoHosts() {
+		ips, _ := e.Prod.D.LookupIPv4(ctx, h)
+		for _, s := range ips {
+			if ip, err := netip.ParseAddr(s); err == nil && ip.Is4() && ip.IsGlobalUnicast() && !ip.IsPrivate() {
+				g, _ := ip.Prefix(27)
+				out[g.String()] = s
+			}
+		}
+	}
+	return out
+}
+
+// learnWindow вызывается под busy. force - YouTube упал: проверить и адреса видео, и те, что недавно были здоровы.
+// true - включены новые группы.
+func (e *Env) learnWindow(ctx context.Context, force bool) bool {
+	if e.Prod == nil || !engine.HasWindow(e.Cfg) {
+		return false
+	}
 	f, err := os.Open("/proc/net/nf_conntrack")
 	if err != nil {
-		return
+		return false
 	}
 	groups := googleGroups(f)
 	f.Close()
+	var video map[string]string
+	if force {
+		video = e.videoGroups(ctx)
+	}
 
 	now := time.Now()
 	e.State.mu.Lock()
@@ -124,16 +153,18 @@ func (e *Env) LearnWindow(ctx context.Context) {
 	if e.windowSeen == nil {
 		e.windowSeen = map[string]time.Time{}
 	}
-	for g, ip := range groups {
-		if _, on := e.State.Window[g]; on || full || now.Sub(e.windowSeen[g]) < windowAgain || len(todo) >= windowBatch {
-			continue
+	for _, m := range []map[string]string{video, groups} { // видео первым: места в заходе может не хватить
+		for g, ip := range m {
+			if _, on := e.State.Window[g]; on || full || !force && now.Sub(e.windowSeen[g]) < windowAgain || len(todo) >= windowBatch {
+				continue
+			}
+			todo[g] = ip
 		}
-		todo[g] = ip
 	}
 	e.State.mu.Unlock()
 
 	if len(todo) == 0 && !expired || !engine.ProdRunning() {
-		return
+		return false
 	}
 	check := func(m map[string]string, bad func(cut, dead bool) bool) map[string]string {
 		var mu sync.Mutex
@@ -158,13 +189,13 @@ func (e *Env) LearnWindow(ctx context.Context) {
 	}
 	closed := check(todo, func(cut, _ bool) bool { return cut })
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 	for g := range todo {
 		e.windowSeen[g] = now
 	}
 	if len(closed) == 0 && !expired {
-		return
+		return false
 	}
 	set := func(m map[string]string, on bool) bool {
 		e.State.mu.Lock()
@@ -193,18 +224,20 @@ func (e *Env) LearnWindow(ctx context.Context) {
 	}
 	if !set(closed, true) {
 		set(closed, false)
-		return
+		return false
 	}
 	if len(closed) == 0 {
-		return
+		return false
 	}
 	time.Sleep(1500 * time.Millisecond) // nfqws2 перечитывает список по времени изменения файла
 	useless := check(closed, func(cut, dead bool) bool { return cut || dead })
 	if len(useless) > 0 {
 		set(useless, false)
 	}
-	if n := len(closed) - len(useless); n > 0 {
+	n := len(closed) - len(useless)
+	if n > 0 {
 		e.Log("info", "YouTube: закрытых групп адресов Google найдено %d, открыл через малое окно", n)
 	}
 	_ = e.State.Save()
+	return n > 0
 }

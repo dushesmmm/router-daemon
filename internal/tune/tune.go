@@ -41,6 +41,7 @@ type Env struct {
 
 	windowSeen    map[string]time.Time // группа адресов Google → когда проверяли (под busy)
 	lastRepin     time.Time            // внеочередная проверка подмен адресов (под busy)
+	lastWindow    time.Time            // внеочередной поиск закрытых адресов (под busy)
 	lastEmergency map[string]time.Time // когда был экстренный подбор категории (под State.mu)
 }
 
@@ -401,6 +402,7 @@ func (e *Env) Night(ctx context.Context) string {
 	start := time.Now()
 	deadline := start.Add(e.Cfg.TuneBudget.Duration)
 	e.RefreshPins(ctx)
+	e.learnWindow(ctx, true)
 	var reps []string
 	cats := e.Cfg.Categories
 	// бюджет делится по весам: YouTube и Discord важнее остальных

@@ -62,6 +62,10 @@ func (e *Env) Watch(ctx context.Context) {
 		if score < 0.75 && e.repin(ctx, cat) {
 			score, res = e.CheckProd(ctx, cat)
 		}
+		// видео могло перейти на адрес, закрытый целиком: его открывает окно, а не другая стратегия
+		if cat == "youtube" && score < 0.75 && e.rewindow(ctx) {
+			score, res = e.CheckProd(ctx, cat)
+		}
 		allSkipped := true
 		for _, r := range res {
 			if !r.Skipped {
@@ -122,6 +126,15 @@ func (e *Env) Watch(ctx context.Context) {
 
 // repinEvery - не чаще одной внеочередной проверки адресов.
 const repinEvery = 10 * time.Minute
+
+// rewindow внеочередно ищет закрытые адреса YouTube. true - нашлись новые, пробу стоит повторить.
+func (e *Env) rewindow(ctx context.Context) bool {
+	if time.Since(e.lastWindow) < repinEvery {
+		return false
+	}
+	e.lastWindow = time.Now()
+	return e.learnWindow(ctx, true)
+}
 
 // repin внеочередно проверяет адреса упавшей категории. true - подмены поменялись, пробу стоит повторить.
 func (e *Env) repin(ctx context.Context, cat string) bool {
