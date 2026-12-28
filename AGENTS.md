@@ -494,6 +494,7 @@ timestamps на самом роутере (`net.ipv4.tcp_timestamps=0`), про�
 go vet ./... ; go test ./...
 $env:GOOS='linux'; $env:GOARCH='arm64'; go vet ./... ; Remove-Item Env:GOOS, Env:GOARCH
 $env:GOARCH='386'; go test ./... ; Remove-Item Env:GOARCH   # 32 бита, как mipsel и arm
+$env:GOOS='linux'; $env:GOARCH='386'; go vet ./... ; Remove-Item Env:GOOS, Env:GOARCH   # этот же прогон делает CI, но под Linux
 powershell -File router\build.ps1
 ```
 
