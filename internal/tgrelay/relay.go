@@ -59,6 +59,12 @@ type Stats struct {
 	Pooled                                      int64 // из них CF-каналы, взятые из пула готовых
 }
 
+// counters – живые счётчики. Именно atomic.Int64, а не int64 с atomic.AddInt64: на 32-битных
+// процессорах (mipsel, arm) обычное поле int64 может лечь по адресу не кратно 8, и это паника.
+type counters struct {
+	WS, CF, Direct, Passthrough, Failed, Active, Pooled atomic.Int64
+}
+
 // Relay – сервер ретранслятора.
 type Relay struct {
 	Listen string
@@ -74,7 +80,7 @@ type Relay struct {
 	pool    *wsPool
 	tlsC    tls.ClientSessionCache // возобновление TLS-сессий: повторный вход к Cloudflare на круг короче
 	logged  map[string]time.Time   // вид ошибки → когда писали в журнал
-	stats   Stats
+	stats   counters
 	recheck chan struct{} // проверить домены Cloudflare сейчас
 }
 
@@ -109,10 +115,10 @@ func (r *Relay) kick() {
 // Stats возвращает счётчики.
 func (r *Relay) Stats() Stats {
 	return Stats{
-		WS: atomic.LoadInt64(&r.stats.WS), CF: atomic.LoadInt64(&r.stats.CF),
-		Direct: atomic.LoadInt64(&r.stats.Direct), Passthrough: atomic.LoadInt64(&r.stats.Passthrough),
-		Failed: atomic.LoadInt64(&r.stats.Failed), Active: atomic.LoadInt64(&r.stats.Active),
-		Pooled: atomic.LoadInt64(&r.stats.Pooled),
+		WS: r.stats.WS.Load(), CF: r.stats.CF.Load(),
+		Direct: r.stats.Direct.Load(), Passthrough: r.stats.Passthrough.Load(),
+		Failed: r.stats.Failed.Load(), Active: r.stats.Active.Load(),
+		Pooled: r.stats.Pooled.Load(),
 	}
 }
 
@@ -232,8 +238,8 @@ func (r *Relay) unblock(key string) {
 
 func (r *Relay) handle(ctx context.Context, client net.Conn) {
 	defer client.Close()
-	atomic.AddInt64(&r.stats.Active, 1)
-	defer atomic.AddInt64(&r.stats.Active, -1)
+	r.stats.Active.Add(1)
+	defer r.stats.Active.Add(-1)
 	orig := originalDst(client) // "ip:port" или ""
 	_ = client.SetReadDeadline(time.Now().Add(30 * time.Second))
 	header := make([]byte, 64)
@@ -270,7 +276,7 @@ func (r *Relay) handle(ctx context.Context, client net.Conn) {
 	if dc == 2 || dc == 4 {
 		if r.wsOK.Load() {
 			if ws, err := r.openWS(ctx, wsFixedAddr, wsHosts(dc, media)); err == nil {
-				atomic.AddInt64(&r.stats.WS, 1)
+				r.stats.WS.Add(1)
 				r.pipeWS(client, ws, header, false)
 				return
 			} else {
@@ -283,8 +289,8 @@ func (r *Relay) handle(ctx context.Context, client net.Conn) {
 	if ws := r.pool.take(dc); ws != nil {
 		r.refill(ctx, dc)
 		if err := ws.writeFrame(opBinary, header); err == nil {
-			atomic.AddInt64(&r.stats.CF, 1)
-			atomic.AddInt64(&r.stats.Pooled, 1)
+			r.stats.CF.Add(1)
+			r.stats.Pooled.Add(1)
 			r.pipeWS(client, ws, header, true)
 			return
 		}
@@ -293,7 +299,7 @@ func (r *Relay) handle(ctx context.Context, client net.Conn) {
 	ws, _, err := r.openCF(ctx, dc)
 	if err == nil {
 		r.refill(ctx, dc)
-		atomic.AddInt64(&r.stats.CF, 1)
+		r.stats.CF.Add(1)
 		r.pipeWS(client, ws, header, false)
 		return
 	}
@@ -304,18 +310,18 @@ func (r *Relay) handle(ctx context.Context, client net.Conn) {
 		addr = net.JoinHostPort(mtproto.DataCenters[dc], "443")
 	}
 	if r.isBlocked("tcp:" + addr) {
-		atomic.AddInt64(&r.stats.Failed, 1)
+		r.stats.Failed.Add(1)
 		return
 	}
 	up, err := r.D.DialTCP(ctx, addr)
 	if err != nil {
 		r.block("tcp:" + addr)
-		atomic.AddInt64(&r.stats.Failed, 1)
+		r.stats.Failed.Add(1)
 		r.logRare("all", label+": все пути недоступны: "+err.Error())
 		return
 	}
 	defer up.Close()
-	atomic.AddInt64(&r.stats.Direct, 1)
+	r.stats.Direct.Add(1)
 	if _, err := up.Write(header); err != nil {
 		return
 	}
@@ -333,7 +339,7 @@ func (r *Relay) passthrough(ctx context.Context, client net.Conn, orig string, f
 		return
 	}
 	defer up.Close()
-	atomic.AddInt64(&r.stats.Passthrough, 1)
+	r.stats.Passthrough.Add(1)
 	if len(first) > 0 {
 		if _, err := up.Write(first); err != nil {
 			return
