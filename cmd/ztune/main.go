@@ -75,6 +75,9 @@ func main() {
 		fmt.Println(version)
 		return
 	}
+	if runtime.GOOS == "linux" {
+		useRouterTZ("/etc/TZ", "/etc/localtime")
+	}
 	c, err := config.Load(cfgPath)
 	if err != nil {
 		fatal(err)
